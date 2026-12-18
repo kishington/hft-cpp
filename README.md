@@ -46,12 +46,11 @@ limitations.
 The current mobile/PRoot environment cannot establish x86, NUMA, or kernel
 bypass performance. The tested environment, external runner options, and
 available tooling are recorded in [benchmark environment notes](docs/benchmark-environments.md).
-Thread affinity can be requested for the ring and queue microbenchmarks with
-`HFT_BENCH_CPUS`; it is not CPU isolation and remains opt-in so mobile runs keep
-working with restricted CPU masks when a benchmark is run directly. The
-benchmark suite runs the unpinned baseline plus every supported pinned and
-kernel-isolated mode by default, reporting unavailable modes. Use
-`--modes baseline,pinned` to explicitly omit the isolation attempt.
+Direct benchmark binaries leave placement to the scheduler unless
+`HFT_BENCH_CPUS` is set. The benchmark suite runs the baseline plus supported
+CPU affinity, kernel-isolation, and NUMA placements by default, reporting
+unavailable modes. Kernel-bypass mode is skipped until a packet/feed-handler
+benchmark target exists. Use `--modes baseline,pinned` to limit the suite.
 
 ## Deferred work
 

@@ -69,11 +69,14 @@ frequency, collect hardware counters, or isolate a core. Treat its output as a
 measurement of this test harness on the current host, not a portable
 performance claim. No baseline is asserted in tests.
 
-For interview discussion, be prepared to explain the release/acquire slot
-handoff, per-slot sequence numbers, counter wraparound, power-of-two versus arbitrary
-capacity indexing, false sharing,
-wait-free versus lock-free progress, and what would be needed to validate
-latency on production hardware.
+The release/acquire slot handoff protects payload publication and reuse.
+Per-slot sequence values handle wraparound and distinguish slot states;
+power-of-two capacities use mask indexing while other capacities use modulo.
+The SPSC path avoids CAS, whereas MPMC reservation uses CAS and can stall FIFO
+progress if a reserving thread is suspended. Cache-line alignment reduces one
+common source of false sharing but is hardware-dependent. Production latency
+claims require controlled placement, clock and scheduler characterization, and
+repeatable measurements.
 
 Thread placement is unpinned by default. On Linux, optionally run
 `HFT_BENCH_CPUS=4,5 ./build/projects/2-waitfree-ringbuffer/bench_ringbuffer`
