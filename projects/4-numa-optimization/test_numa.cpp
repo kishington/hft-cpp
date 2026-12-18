@@ -1,74 +1,164 @@
 #include "numa.hpp"
-#include <cassert>
-#include <iostream>
-#include <thread>
-#include <vector>
-#include <atomic>
 #include <chrono>
+#include <cstdlib>
+#include <iostream>
+#include <stdexcept>
+#include <thread>
+#include <utility>
+#include <vector>
+
+namespace {
+
+void check(bool condition, const char* message) {
+  if (!condition) {
+    std::cerr << "Check failed: " << message << "\n";
+    std::exit(1);
+  }
+}
+
+std::vector<int> process_allowed_cpus() {
+  std::vector<int> cpus;
+  cpu_set_t mask;
+  CPU_ZERO(&mask);
+  if (sched_getaffinity(0, sizeof(mask), &mask) == 0) {
+    for (int cpu = 0; cpu < CPU_SETSIZE; ++cpu) {
+      if (CPU_ISSET(cpu, &mask)) {
+        cpus.push_back(cpu);
+      }
+    }
+  }
+  if (cpus.empty()) {
+    cpus.push_back(0);
+  }
+  return cpus;
+}
+
+}  // namespace
 
 void test_numa_awareness() {
-  std::cout << "NUMA nodes available: " << numa_num_nodes() << "\n";
-  std::cout << "CPUs online: " << numa_num_configured_cpus() << "\n";
+  const bool available = NUMAOptimizer::is_available();
+  std::cout << "NUMA available: " << (available ? "yes" : "no") << "\n";
+  std::cout << "NUMA nodes configured: " << NUMAOptimizer::configured_nodes()
+            << "\n";
+  std::cout << "CPUs configured: " << NUMAOptimizer::configured_cpus() << "\n";
 
-  int current_node = NUMAOptimizer::get_numa_node();
-  std::cout << "Current thread on node: " << current_node << "\n";
-  assert(current_node >= 0);
+  check(NUMAOptimizer::configured_cpus() >= 1, "expected at least 1 CPU");
+  if (available) {
+    const int current_node = NUMAOptimizer::get_numa_node();
+    std::cout << "Current thread on node: " << current_node << "\n";
+    check(current_node >= 0, "expected valid NUMA node for current thread");
+  }
   std::cout << "✓ NUMA awareness test passed\n";
 }
 
 void test_numa_allocation() {
-  try {
-    NUMAArray<int> arr(10000, 2);
-    assert(arr.get_num_nodes() == 2);
-
-    int* node0 = arr.get_node_buffer(0);
-    int* node1 = arr.get_node_buffer(1);
-
-    assert(node0 != nullptr);
-    assert(node1 != nullptr);
-
-    // Write to node-local memory
-    node0[0] = 42;
-    node1[0] = 99;
-
-    assert(node0[0] == 42);
-    assert(node1[0] == 99);
-
-    std::cout << "✓ NUMA allocation test passed\n";
-  } catch (const std::exception& e) {
-    std::cerr << "NUMA test skipped (not available): " << e.what() << "\n";
+  if (!NUMAOptimizer::is_available()) {
+    std::cout << "NUMA allocation test skipped (NUMA unavailable)\n";
+    return;
   }
+
+  bool threw_zero_size = false;
+  try {
+    NUMAArray<int> invalid(0, 1);
+  } catch (const std::invalid_argument&) {
+    threw_zero_size = true;
+  }
+  check(threw_zero_size, "zero-sized NUMAArray must throw invalid_argument");
+
+  bool threw_zero_nodes = false;
+  try {
+    NUMAArray<int> invalid(16, 0);
+  } catch (const std::invalid_argument&) {
+    threw_zero_nodes = true;
+  }
+  check(threw_zero_nodes, "zero-node NUMAArray must throw invalid_argument");
+
+  const int configured = NUMAOptimizer::configured_nodes();
+  bool threw_excess_nodes = false;
+  try {
+    NUMAArray<int> invalid(16, configured + 1);
+  } catch (const std::runtime_error&) {
+    threw_excess_nodes = true;
+  }
+  check(threw_excess_nodes,
+        "requesting more nodes than configured must throw runtime_error");
+
+  NUMAArray<int> single(1024, 1);
+  check(single.get_num_nodes() == 1, "expected 1 allocated NUMA node");
+  check(single.get_node_size(0) == 1024, "expected 1024 elements on node 0");
+
+  int* node0 = single.get_node_buffer(0);
+  check(node0 != nullptr, "node 0 buffer must be non-null");
+  check(node0[0] == 0 && node0[1023] == 0,
+        "allocated buffer must be value-initialized");
+  node0[0] = 42;
+  check(single.at_local(0) == 42, "at_local must read written value");
+
+  bool threw_bad_node = false;
+  try {
+    (void)single.get_node_buffer(1);
+  } catch (const std::out_of_range&) {
+    threw_bad_node = true;
+  }
+  check(threw_bad_node, "out-of-range node index must throw out_of_range");
+
+  NUMAArray<int> moved(std::move(single));
+  check(moved.get_num_nodes() == 1, "moved NUMAArray must retain 1 node");
+  check(single.get_num_nodes() == 0, "moved-from NUMAArray must be empty");
+  check(moved.get_node_buffer(0)[0] == 42,
+        "moved NUMAArray must preserve buffer contents");
+
+  if (configured >= 2) {
+    NUMAArray<int> multi(10000, 2);
+    check(multi.get_num_nodes() == 2, "expected 2 allocated NUMA nodes");
+    int* n0 = multi.get_node_buffer(0);
+    int* n1 = multi.get_node_buffer(1);
+    check(n0 != nullptr && n1 != nullptr, "multi-node buffers must be non-null");
+    n0[0] = 42;
+    n1[0] = 99;
+    check(n0[0] == 42 && n1[0] == 99, "multi-node read/write mismatch");
+  } else {
+    std::cout << "Multi-node allocation check skipped (only " << configured
+              << " node configured)\n";
+  }
+
+  std::cout << "✓ NUMA allocation test passed\n";
 }
 
 void test_thread_affinity() {
-  try {
-    std::vector<std::thread> threads;
-    std::vector<int> thread_nodes(4);
+  const std::vector<int> cpus = process_allowed_cpus();
+  std::vector<std::thread> threads;
+  std::vector<int> thread_nodes(4, -1);
+  std::vector<int> pin_results(4, 0);
 
-    for (int i = 0; i < 4; i++) {
-      threads.emplace_back([i, &thread_nodes]() {
-        thread_nodes[i] = NUMAOptimizer::get_numa_node();
-        std::this_thread::sleep_for(std::chrono::milliseconds(10));
-      });
-
-      // Try to pin thread to CPU i
-      int cpu_id = i % numa_num_configured_cpus();
-      NUMAOptimizer::set_thread_affinity(threads[i].native_handle(), cpu_id);
-    }
-
-    for (auto& t : threads) {
-      t.join();
-    }
-
-    std::cout << "Thread node assignments: ";
-    for (int node : thread_nodes) {
-      std::cout << node << " ";
-    }
-    std::cout << "\n";
-    std::cout << "✓ Thread affinity test passed\n";
-  } catch (const std::exception& e) {
-    std::cerr << "Thread affinity test skipped: " << e.what() << "\n";
+  for (int i = 0; i < 4; ++i) {
+    const int cpu_id = cpus[static_cast<std::size_t>(i) % cpus.size()];
+    threads.emplace_back([i, cpu_id, &thread_nodes, &pin_results]() {
+      if (NUMAOptimizer::set_current_thread_affinity(cpu_id)) {
+        pin_results[static_cast<std::size_t>(i)] = 1;
+      }
+      thread_nodes[static_cast<std::size_t>(i)] = NUMAOptimizer::get_numa_node();
+      std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    });
   }
+
+  for (auto& t : threads) {
+    t.join();
+  }
+
+  std::cout << "Thread node assignments: ";
+  for (int node : thread_nodes) {
+    std::cout << node << " ";
+    if (NUMAOptimizer::is_available()) {
+      check(node >= 0, "worker thread reported invalid NUMA node");
+    }
+  }
+  std::cout << "\n";
+
+  for (int ok : pin_results) {
+    check(ok == 1, "set_current_thread_affinity failed for a configured CPU");
+  }
+  std::cout << "✓ Thread affinity test passed\n";
 }
 
 int main() {
