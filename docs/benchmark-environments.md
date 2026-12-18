@@ -28,10 +28,10 @@ timing boundaries.
 
 This environment validates compilation, functional behavior, and undefined
 behavior checks on GCC/AArch64. It is not a representative bare-metal HFT
-benchmark environment. There is no x86 host, NUMA host, or kernel-bypass-capable
-network interface attached to this session, and no authenticated remote
-execution service is connected. Consequently, no results are claimed for those
-environments.
+benchmark environment. This session has no local x86 or NUMA host and no
+kernel-bypass-capable NIC. GitHub Actions has been used as an external x86
+build/test runner; it has not supplied a NUMA or NIC runtime environment. No
+DPDK runtime or kernel-bypass performance result is claimed.
 
 ### Mobile placement comparison
 
@@ -56,8 +56,9 @@ throughput materially; this motivated ranking CPUs by the Linux `cpu_capacity`
 sysfs value where available.
 
 The suite runs baseline, affinity, kernel-isolation, and NUMA placement modes
-by default, and reports kernel-bypass as unavailable until a packet/feed-handler
-target exists. On this phone, isolation was skipped because the kernel reports
+by default. It reports kernel-bypass as skipped because the DPDK receiver
+requires explicit NIC provisioning and device ownership. On this phone, isolation
+was skipped because the kernel reports
 zero isolated CPUs; NUMA was skipped because `numactl` is unavailable and the
 visible topology does not expose NUMA nodes. Thread affinity is supported, but
 this process cannot reserve cores or reconfigure IRQ routing. Exclusive
@@ -101,8 +102,9 @@ Clang 18.1.3 builds and tests passed. The suite used physical CPUs 0 and 2 for
 the ring affinity case; the four-worker queue case fell back to logical CPUs
 0-3, sharing the two physical cores. Isolation was skipped because zero CPUs
 were kernel-isolated; NUMA was skipped because only one node was visible;
-kernel bypass was skipped because the repository has no packet benchmark
-target.
+DPDK runtime was skipped because this hosted VM does not provide an explicitly
+provisioned NIC and device ownership. The DPDK target is compile-tested in a
+separate job.
 
 The 50,000-message placement smoke run reported these queue/ring throughput
 medians (million messages/second):
@@ -134,6 +136,31 @@ bare metal with repeated trials. To narrow the gap against a production target,
 first control CPU/core placement and system noise, then profile cache-line
 traffic, atomic contention, payload copies, and timestamp overhead before
 changing the queue algorithm.
+
+### Hosted DPDK compile check
+
+The optional DPDK receiver compiled successfully in GitHub Actions run
+`50318767243`, job `dpdk-compile`. The runner reported Ubuntu 24.04.5 LTS,
+GitHub image `ubuntu-24.04` version `20261129.29.1`, and Linux
+`7.0.0-1020-azure`. `lscpu` reported x86-64 on an AMD EPYC 9V45 96-Core
+Processor with 4 visible logical CPUs, one socket, 2 cores per socket, 2
+threads per core, one visible NUMA node, and CPUs 0-3 in that node. Treat this
+as a shared hosted VM’s reported topology; it is not an isolated bare-metal
+measurement environment.
+
+The build used GCC 13.3.0, CMake 3.31.6, and DPDK 23.11.7, with C++20 Release
+configuration and no `-march=native` option. Commands:
+
+```sh
+cmake -S . -B build-dpdk -DCMAKE_BUILD_TYPE=Release \
+  -DHFT_CPP_BUILD_DPDK_FEED_HANDLER=ON
+cmake --build build-dpdk --target dpdk_feed_handler --parallel 2
+```
+
+The `dpdk_feed_handler` target compiled successfully. This is compile
+validation only: the runner did not start the receiver, expose a provisioned
+NIC, or configure hugepages, VFIO/IOMMU, IRQ affinity, or device ownership.
+It provides no evidence about DPDK packet rate or latency.
 
 ### CloudLab: candidate for bare-metal NUMA and DPDK
 
