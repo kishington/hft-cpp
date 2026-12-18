@@ -1,92 +1,83 @@
-# Wait-Free Ring Buffer
+# Bounded SPSC and MPMC Ring Buffer
 
-## Problem
+This experiment provides a fixed-capacity BoundedRingBuffer with two
+separate usage modes: a single-producer/single-consumer path and a bounded
+multi-producer/multi-consumer path. The old WaitFreeRingBuffer type name remains
+as a source-compatibility alias. Use one mode per instance; do not call
+reset() while any producer or consumer is active.
 
-HFT systems need to pass market data between threads with:
-- Minimal latency (sub-microsecond)
-- No blocking (wait-free or lock-free)
-- High throughput (millions of messages/sec)
-- No heap allocations in hot path
+## Design
 
-Mutex-based queues incur context switches and unpredictable latency.
+Each slot owns an std::optional<T> and an atomic sequence number. The sequence
+number distinguishes an unused slot from a published value and from a slot
+released for the next ring cycle. The queue uses all SIZE slots.
 
-## Solution
+For SPSC, the producer checks its slot, constructs the payload, then publishes
+the slot sequence with a release store. The consumer observes that sequence
+with an acquire load, moves the payload out, destroys the in-slot object, then
+releases the slot for reuse. There are no compare-and-swap retry loops in either
+SPSC operation. This algorithm is wait-free at the queue algorithm level when
+the selected atomics are lock-free; the C++ standard does not guarantee that
+atomic<uint64_t> is lock-free on every target.
 
-**Circular pre-allocated buffer** with atomic operations:
-- SPSC (Single-Producer, Single-Consumer): wait-free, no CAS loops
-- MPMC (Multi-Producer, Multi-Consumer): lock-free with compare-and-swap
-- Power-of-2 size for bitmask operations (no division)
-- Cache-line aligned head/tail (64 bytes padding) to prevent false sharing
+The MPMC path reserves positions with compare-and-swap and uses the same
+per-slot sequence handoff. It is not wait-free; a thread preempted after a
+reservation can block FIFO consumers at that position, so this implementation
+does not claim formal lock-free progress under arbitrary thread suspension.
+Payload construction
+must be non-throwing after position reservation, and payload move assignment
+must be non-throwing for pop operations. approximate_size() can include
+reserved but unpublished operations.
 
-## Architecture
+## Memory and concurrency
 
-```
-WaitFreeRingBuffer:
-  buffer[SIZE]       ← Pre-allocated slot array
-  write_state (64)   ← Atomic write position (cache-line aligned)
-  read_state (64)    ← Atomic read position (cache-line aligned)
-  
-  Index = position & (SIZE - 1)  ← O(1) modulo via bitmask
-```
+- The queue allocates its slot array as part of the queue object. It does not
+  allocate on push or pop, though T itself may allocate.
+- std::optional<T> manages payload lifetime; T need not be default
+  constructible.
+- A failed push does not move from its argument because the slot is checked
+  before payload construction.
+- Enqueue and dequeue positions are separated by 64-byte alignment to reduce
+  false sharing on common x86-64 systems. Cache-line sizes vary by hardware.
+- SPSC and MPMC calls must not be mixed or used concurrently on the same object.
+  Destruction and reset also require external quiescence.
 
-## Key Optimizations
+A mutex-protected queue is simpler and may perform better under low contention.
+A one-empty-slot ring can simplify full/empty detection but reduces usable
+capacity. Raw uninitialized storage can reduce per-slot overhead for some
+payloads, at the cost of more complex object-lifetime management.
 
-1. **No malloc/free in hot path**: Pre-allocated at construction
-2. **Wait-free SPSC**: No retry loops, guaranteed progress
-3. **Lock-free MPMC**: CAS-based coordination, no mutexes
-4. **Cache-line alignment**: Separate read/write state on different cache lines
-   - Prevents false sharing between threads
-   - Enables independent read/write scaling
-5. **Power-of-2 sizing**: Bitmask `&` instead of slow modulo `%`
-6. **Memory ordering**: `acquire/release` semantics for correct synchronization
+## Build and test
 
-## Operations
+From this directory:
 
-| Operation | SPSC Time | MPMC Time | Notes |
-|-----------|-----------|-----------|-------|
-| push | O(1) wait-free | O(1) lock-free | May fail if full |
-| pop | O(1) wait-free | O(1) lock-free | May fail if empty |
+    cmake -S . -B /tmp/hft-ringbuffer-build
+    cmake --build /tmp/hft-ringbuffer-build
+    ctest --test-dir /tmp/hft-ringbuffer-build --output-on-failure
+    /tmp/hft-ringbuffer-build/bench_ringbuffer
 
-## Memory Ordering
+The tests cover full and empty boundaries, FIFO order, wraparound, move-only
+payloads, and concurrent MPMC integrity without assert side effects.
 
-```cpp
-// SPSC push: no synchronization needed for single writer
-write_pos.store(write + 1, memory_order_release);
+## Benchmark
 
-// SPSC pop: only read reader's position
-read = read_pos.load(memory_order_acquire);
+The benchmark reports message throughput and p50, p99, and p99.9 producer-to-
+consumer latency using steady_clock, plus compiler, kernel, machine, and
+hardware-thread information. It is an instrumented microbenchmark: reading the
+clock per message adds overhead, and it does not pin threads, control CPU
+frequency, collect hardware counters, or isolate a core. Treat its output as a
+measurement of this test harness on the current host, not a portable
+performance claim. No baseline is asserted in tests.
 
-// MPMC: CAS provides full acquire/release semantics
-compare_exchange_weak(old, new, memory_order_release, memory_order_relaxed)
-```
+For interview discussion, be prepared to explain the release/acquire slot
+handoff, per-slot sequence numbers, counter wraparound, power-of-two versus arbitrary
+capacity indexing, false sharing,
+wait-free versus lock-free progress, and what would be needed to validate
+latency on production hardware.
 
-## Benchmarks (Typical - Intel x86-64, -O3)
-
-```
-SPSC:
-  Push p50:   28 ns  (wait-free, no retries)
-  Pop p50:    32 ns
-  Throughput: ~30M msgs/sec
-
-MPMC (2 threads each side):
-  Push p50:   185 ns  (CAS retry loops)
-  Pop p50:    195 ns
-  Throughput: ~5M msgs/sec
-```
-
-## Trade-offs
-
-- **Pro**: Wait-free SPSC (best latency)
-- **Pro**: Pre-allocated, no GC pauses
-- **Pro**: Lock-free MPMC with minimal contention
-- **Con**: Fixed buffer size
-- **Con**: May lose data if full (producer's responsibility to handle)
-
-## Compile & Run
-
-```bash
-cd projects/2-waitfree-ringbuffer
-make
-./test_ringbuffer
-./bench_ringbuffer
-```
+Thread placement is unpinned by default. On Linux, optionally run
+`HFT_BENCH_CPUS=4,5 ./build/projects/2-waitfree-ringbuffer/bench_ringbuffer`
+to request producer/consumer affinity. The mapping is printed, and a rejected
+request is reported as an error. Affinity does not reserve CPUs or isolate
+interrupts. On mobile/PRoot, available CPU IDs depend on the process affinity
+mask; keep the unpinned run as the portable baseline.

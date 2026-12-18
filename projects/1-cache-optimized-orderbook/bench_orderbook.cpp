@@ -1,93 +1,128 @@
 #include "orderbook.hpp"
+
+#include <algorithm>
 #include <chrono>
-#include <iostream>
-#include <vector>
+#include <cstdint>
 #include <iomanip>
+#include <iostream>
+#include <stdexcept>
+#include <string>
+#include <thread>
+#include <vector>
 
-class LatencyRecorder {
-private:
-  std::vector<uint64_t> samples;
-  static constexpr int MAX_SAMPLES = 1000000;
+#if defined(__linux__)
+#include <sys/utsname.h>
+#endif
 
-public:
-  void record(uint64_t ns) {
-    if (samples.size() < MAX_SAMPLES) {
-      samples.push_back(ns);
-    }
-  }
+namespace {
 
-  void report(const std::string& name) {
-    if (samples.empty()) return;
+using Clock = std::chrono::steady_clock;
 
-    std::sort(samples.begin(), samples.end());
-    int n = samples.size();
-
-    uint64_t min_val = samples[0];
-    uint64_t max_val = samples[n - 1];
-    uint64_t p50 = samples[n / 2];
-    uint64_t p99 = samples[n * 99 / 100];
-    uint64_t p999 = samples[n * 999 / 1000];
-
-    uint64_t sum = 0;
-    for (auto s : samples) sum += s;
-    uint64_t avg = sum / n;
-
-    std::cout << std::fixed << std::setprecision(2);
-    std::cout << "\n" << name << ":\n";
-    std::cout << "  Count:  " << n << " ops\n";
-    std::cout << "  Min:    " << min_val << " ns\n";
-    std::cout << "  Avg:    " << avg << " ns\n";
-    std::cout << "  p50:    " << p50 << " ns\n";
-    std::cout << "  p99:    " << p99 << " ns\n";
-    std::cout << "  p999:   " << p999 << " ns\n";
-    std::cout << "  Max:    " << max_val << " ns\n";
-  }
-};
-
-uint64_t get_time_ns() {
-  return std::chrono::high_resolution_clock::now().time_since_epoch().count();
+std::uint64_t nanoseconds(Clock::duration duration) {
+  return static_cast<std::uint64_t>(
+      std::chrono::duration_cast<std::chrono::nanoseconds>(duration).count());
 }
 
+std::uint64_t percentile(const std::vector<std::uint64_t>& sorted,
+                         std::uint64_t numerator,
+                         std::uint64_t denominator) {
+  const auto index = static_cast<std::size_t>(
+      static_cast<std::uint64_t>(sorted.size() - 1) * numerator / denominator);
+  return sorted[index];
+}
+
+void print_system_information() {
+#if defined(__clang__)
+  std::cout << "Compiler: Clang " << __clang_version__ << '\n';
+#elif defined(__GNUC__)
+  std::cout << "Compiler: GCC " << __VERSION__ << '\n';
+#else
+  std::cout << "Compiler: unknown\n";
+#endif
+  std::cout << "Hardware threads reported: "
+            << std::thread::hardware_concurrency() << '\n';
+#if defined(__linux__)
+  utsname system{};
+  if (uname(&system) == 0) {
+    std::cout << "Kernel: " << system.sysname << ' ' << system.release << '\n';
+    std::cout << "Machine: " << system.machine << '\n';
+  }
+#endif
+}
+
+template <typename Operation>
+void benchmark(const std::string& name, std::size_t operation_count,
+               Operation&& operation) {
+  std::vector<std::uint64_t> samples;
+  samples.reserve(operation_count);
+  const auto begin = Clock::now();
+  for (std::size_t index = 0; index < operation_count; ++index) {
+    const auto operation_begin = Clock::now();
+    operation(index);
+    const auto operation_end = Clock::now();
+    samples.push_back(nanoseconds(operation_end - operation_begin));
+  }
+  const auto elapsed = Clock::now() - begin;
+  std::sort(samples.begin(), samples.end());
+
+  const double seconds = std::chrono::duration<double>(elapsed).count();
+  const double throughput = static_cast<double>(operation_count) / seconds;
+  std::cout << std::fixed << std::setprecision(2);
+  std::cout << name << " (" << operation_count << " operations)\n";
+  std::cout << "  Throughput: " << throughput / 1'000'000.0
+            << " million operations/s\n";
+  std::cout << "  p50: " << percentile(samples, 50, 100) << " ns\n";
+  std::cout << "  p99: " << percentile(samples, 99, 100) << " ns\n";
+  std::cout << "  p99.9: " << percentile(samples, 999, 1000) << " ns\n";
+}
+
+void require_success(bool result, const char* operation) {
+  if (!result) {
+    throw std::runtime_error(std::string("order-book ") + operation +
+                             " failed during benchmark setup");
+  }
+}
+
+}  // namespace
+
 int main() {
-  CacheOptimizedOrderBook book;
-  LatencyRecorder add_latency, cancel_latency, match_latency;
+  try {
+    print_system_information();
 
-  // Benchmark: Add orders
-  std::cout << "Benchmarking cache-optimized order book...\n";
-  int order_id = 0;
-  for (int i = 0; i < 100000; i++) {
-    int price = 10050 + (i % 50);
-    int side_val = i % 2;
-    Side side = (side_val == 0) ? Side::BUY : Side::SELL;
+    CacheOptimizedOrderBook book;
+    constexpr std::size_t order_count = 100000;
+    benchmark("Add", order_count, [&](std::size_t index) {
+      const auto id = static_cast<int>(index);
+      const auto price = 10050 + static_cast<int>(index % 50);
+      const auto side = index % 2 == 0 ? Side::BUY : Side::SELL;
+      require_success(book.add_order(id, price, 100, side), "add");
+    });
 
-    uint64_t start = get_time_ns();
-    book.add_order(order_id++, price, 100, side);
-    uint64_t end = get_time_ns();
-    add_latency.record(end - start);
+    constexpr std::size_t cancel_count = order_count / 2;
+    benchmark("Cancel", cancel_count, [&](std::size_t index) {
+      const auto id = static_cast<int>(index * 2);
+      require_success(book.cancel_order(id), "cancel");
+    });
+
+    CacheOptimizedOrderBook matching_book(10000);
+    for (int id = 0; id < 10000; ++id) {
+      const auto price = 11000 + id % 50;
+      require_success(
+          matching_book.add_order(id, price, 100, Side::SELL), "match setup");
+    }
+
+    benchmark("Market buy (10 resting orders)", 1000,
+              [&](std::size_t) {
+                const auto trades =
+                    matching_book.match_market_order(1000, Side::BUY);
+                if (trades.size() != 10) {
+                  throw std::runtime_error(
+                      "unexpected trade count during benchmark");
+                }
+              });
+  } catch (const std::exception& error) {
+    std::cerr << "Benchmark failed: " << error.what() << '\n';
+    return 1;
   }
-
-  // Benchmark: Cancel orders
-  for (int i = 0; i < 50000; i++) {
-    int cancel_id = i * 2;
-    uint64_t start = get_time_ns();
-    book.cancel_order(cancel_id);
-    uint64_t end = get_time_ns();
-    cancel_latency.record(end - start);
-  }
-
-  // Benchmark: Market order matching
-  for (int i = 0; i < 10000; i++) {
-    Side side = (i % 2 == 0) ? Side::BUY : Side::SELL;
-    uint64_t start = get_time_ns();
-    book.match_market_order(1000, side);
-    uint64_t end = get_time_ns();
-    match_latency.record(end - start);
-  }
-
-  add_latency.report("Add Order");
-  cancel_latency.report("Cancel Order");
-  match_latency.report("Market Order Match");
-
-  std::cout << "\n✓ Benchmarks complete\n";
   return 0;
 }

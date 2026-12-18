@@ -3,16 +3,45 @@ project(hft-cpp LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
-set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -O3 -march=native -mtune=native -Wall -Wextra")
+set(CMAKE_CXX_EXTENSIONS OFF)
 
-# Enable testing
+option(HFT_CPP_NATIVE_OPTIMIZATION
+       "Optimize generated code for the CPU building this checkout" OFF)
+option(HFT_CPP_BUILD_MESSAGE_QUEUE
+       "Build the bounded MPMC message queue experiment" ON)
+option(HFT_CPP_BUILD_NUMA_EXPERIMENT
+       "Build the unaudited NUMA experiment (requires libnuma)" OFF)
+
+if(HFT_CPP_NATIVE_OPTIMIZATION AND CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+  add_compile_options(-O3 -march=native -mtune=native)
+endif()
+
+if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+  add_compile_options(-Wall -Wextra -Wpedantic)
+endif()
+
 enable_testing()
 
-# Add subdirectories
 add_subdirectory(projects/1-cache-optimized-orderbook)
 add_subdirectory(projects/2-waitfree-ringbuffer)
-add_subdirectory(projects/3-lockfree-message-queue)
-add_subdirectory(projects/4-numa-optimization)
-add_subdirectory(projects/5-latency-timer)
+
+if(HFT_CPP_BUILD_MESSAGE_QUEUE)
+  add_subdirectory(projects/3-lockfree-message-queue)
+endif()
+
+if(HFT_CPP_BUILD_NUMA_EXPERIMENT)
+  add_subdirectory(projects/4-numa-optimization)
+else()
+  message(STATUS
+    "Skipping project 4: the NUMA experiment needs API, lifetime, and dependency fixes")
+endif()
+
+if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|i[3-6]86)$")
+  add_subdirectory(projects/5-latency-timer)
+else()
+  message(STATUS
+    "Skipping project 5: the RDTSC timer currently supports x86 targets only")
+endif()
+
 add_subdirectory(projects/6-cache-optimization)
-add_subdirectory(projects/7-event-loop)
+add_subdirectory(projects/7-branch-prediction)

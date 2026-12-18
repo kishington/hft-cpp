@@ -1,4 +1,6 @@
 #include "timer.hpp"
+
+#include <atomic>
 #include <iostream>
 #include <cstdio>
 #include <cstring>
