@@ -1,7 +1,15 @@
 # HFT C++ Systems Experiments
 
-A collection of focused C++20 systems-programming experiments. Each project
-keeps its implementation, tests, benchmark, and design notes together.
+Focused C++20 low-latency systems components covering market-data parsing,
+lock-free queues, order-book layout, and CPU/cache behavior. Each project keeps
+its code, tests, benchmark, and design notes in one place, with the long-term
+target of wiring the feed handler, ring buffer, and order book into a repeatable
+replay and benchmarking pipeline.
+
+See [architecture context and roadmap](docs/EVOLUTION_PLAN.md) for how the
+modules fit together, the context behind recent changes, and upcoming work, and
+[engineering lessons](docs/engineering-lessons.md) for recorded fixes and
+measurement caveats.
 
 ## Projects
 
@@ -29,8 +37,8 @@ the timer is included only on x86 targets.
 │   ├── 8-feed-handler/       # kernel UDP receive and market-data parsing
 │   └── common/               # shared benchmark support
 ├── scripts/                  # benchmark orchestration
-├── docs/                     # environment and measurement notes
-├── .github/workflows/        # GCC and Clang build/test CI
+├── docs/                     # architecture roadmap, lessons, environment notes
+├── .github/workflows/        # GCC, Clang, and optional DPDK compile CI
 └── CMakeLists.txt            # top-level native build
 ```
 
