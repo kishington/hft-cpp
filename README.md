@@ -12,23 +12,30 @@ keeps its implementation, tests, benchmark, and design notes together.
 5. RDTSC latency timer (x86-specific)
 6. Cache access and prefetch experiments
 7. Branch prediction and data layout examples
+8. IPv4 UDP feed handler with optional DPDK RX path
 
 The source and Git history for every experiment are preserved. The default
-build includes the order book, bounded ring and message queues, cache, and
-branch-prediction projects. The NUMA experiment remains excluded pending repairs.
-The timer is included only on x86 targets.
+build includes the order book, bounded ring and message queues, cache,
+branch-prediction projects, and the UDP feed handler. The optional DPDK target
+is disabled by default. The NUMA experiment remains excluded pending repairs;
+the timer is included only on x86 targets.
 
 ## Repository structure
 
-- `projects/` contains the focused native experiments. Each project directory
-  keeps its implementation, tests, benchmark, and design notes together.
-- `projects/common/` contains shared benchmark support such as thread affinity.
-- `CMakeLists.txt` and the project-level CMake files define the native builds
-  and test targets.
-- `scripts/benchmark_suite.py` runs benchmark placement modes and reports
-  unavailable host capabilities.
-- `docs/` records benchmark environments and their limitations.
-- `.github/workflows/` builds and tests the projects with GCC and Clang.
+```text
+.
+├── projects/                 # focused native experiments
+│   ├── 1-... through 7-.../  # order book, queues, cache and CPU behavior
+│   ├── 8-feed-handler/       # kernel UDP receive and market-data parsing
+│   └── common/               # shared benchmark support
+├── scripts/                  # benchmark orchestration
+├── docs/                     # environment and measurement notes
+├── .github/workflows/        # GCC and Clang build/test CI
+└── CMakeLists.txt            # top-level native build
+```
+
+Each numbered project keeps its implementation, tests, benchmark, and design
+notes together.
 
 ## Build and test
 
@@ -48,6 +55,7 @@ for the current host CPU, configure with
     ./build/projects/3-lockfree-message-queue/bench_queue
     ./build/projects/6-cache-optimization/bench_cache
     ./build/projects/7-branch-prediction/bench_branch
+    ./build/projects/8-feed-handler/bench_feed_handler
     python3 scripts/benchmark_suite.py
 
 Benchmark results depend on compiler, target CPU, operating system, scheduling,
@@ -61,14 +69,15 @@ available tooling are recorded in [benchmark environment notes](docs/benchmark-e
 Direct benchmark binaries leave placement to the scheduler unless
 `HFT_BENCH_CPUS` is set. The benchmark suite runs the baseline plus supported
 CPU affinity, kernel-isolation, and NUMA placements by default, reporting
-unavailable modes. Kernel-bypass mode is skipped until a packet/feed-handler
-benchmark target exists. Use `--modes baseline,pinned` to limit the suite.
+unavailable modes. The suite reports kernel-bypass as skipped because DPDK RX
+requires explicit NIC provisioning and device ownership. Use
+`--modes baseline,pinned` to limit the suite.
 
 ## Deferred work
 
 The original linked-node queue design was replaced with a bounded message
 queue backed by the ring-buffer implementation. Its history remains available
 in Git. The NUMA experiment is deferred because its ownership and platform
-handling need repair. The next milestone is a market-data message parser and a
-replay workload that can compare queue throughput and end-to-end latency using
-realistic update distributions.
+handling need repair. The next milestone is to replay a documented market-data
+update distribution through the feed parser and order book, then compare the
+kernel UDP and DPDK paths on a provisioned network host.

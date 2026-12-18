@@ -11,6 +11,9 @@ option(HFT_CPP_BUILD_MESSAGE_QUEUE
        "Build the bounded MPMC message queue experiment" ON)
 option(HFT_CPP_BUILD_NUMA_EXPERIMENT
        "Build the unaudited NUMA experiment (requires libnuma)" OFF)
+option(HFT_CPP_BUILD_DPDK_FEED_HANDLER
+       "Build the optional DPDK kernel-bypass feed receiver (requires libdpdk)"
+       OFF)
 
 if(HFT_CPP_NATIVE_OPTIMIZATION AND CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
   add_compile_options(-O3 -march=native -mtune=native)
@@ -45,3 +48,4 @@ endif()
 
 add_subdirectory(projects/6-cache-optimization)
 add_subdirectory(projects/7-branch-prediction)
+add_subdirectory(projects/8-feed-handler)
