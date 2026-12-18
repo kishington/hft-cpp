@@ -61,7 +61,7 @@ There is no CPU pinning, frequency control, warmup study, or hardware-counter
 collection, so results are host- and harness-dependent. The benchmark is
 diagnostic and does not establish a portable latency target.
 
-## Memory and interviewer discussion
+## Memory and design trade-offs
 
 The pool owns all order nodes and the book owns its indexes and trade history
 through RAII containers. Pool slots are reused by index; no raw node pointers
@@ -69,7 +69,10 @@ escape the class. The price grid is contiguous, while orders at one level are
 linked in insertion order. This avoids shifting on cancellation at the cost of
 extra indexes and dependent loads.
 
-Be prepared to explain why the ID map is average O(1), why best-price scans are
-not O(1), how FIFO is maintained, how pool exhaustion is reported, what happens
-when matching output allocation fails, and how a bitmap or intrusive hash
-index could change the memory/latency trade-off.
+The ID map provides average O(1) lookup, while best-price discovery scans price
+levels and is O(number of levels). FIFO lists preserve insertion order.
+Exhaustion is reported through the add-order result, and match operations
+return a dynamically sized trade vector, so output allocation is part of that
+API cost. A bitmap can accelerate best-price discovery at the cost of extra
+index state; an intrusive hash index changes memory use and dependent-load
+behavior.

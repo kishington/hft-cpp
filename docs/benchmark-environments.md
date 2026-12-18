@@ -55,12 +55,14 @@ selection chose CPUs 0-3, the lower-capacity cluster, and reduced queue
 throughput materially; this motivated ranking CPUs by the Linux `cpu_capacity`
 sysfs value where available.
 
-The suite now runs baseline and affinity modes by default and attempts an
-isolated-CPU mode. On this phone, the isolated mode was skipped because the
-kernel reports zero isolated CPUs. Thread affinity is supported, but this
-process cannot reserve cores or reconfigure IRQ routing. Exclusive isolation
-requires an appropriately configured host and privileges; it is not emulated by
-pinning.
+The suite runs baseline, affinity, kernel-isolation, and NUMA placement modes
+by default, and reports kernel-bypass as unavailable until a packet/feed-handler
+target exists. On this phone, isolation was skipped because the kernel reports
+zero isolated CPUs; NUMA was skipped because `numactl` is unavailable and the
+visible topology does not expose NUMA nodes. Thread affinity is supported, but
+this process cannot reserve cores or reconfigure IRQ routing. Exclusive
+isolation requires an appropriately configured host and privileges; it is not
+emulated by pinning.
 
 ### Cross-architecture build lesson
 
@@ -90,9 +92,16 @@ portability and correctness checks; treat benchmark numbers as noisy cloud-VM
 measurements, not bare-metal latency evidence. See the [GitHub-hosted runner
 specifications](https://docs.github.com/en/actions/reference/runners/github-hosted-runners?productId=actions&versionId=free-pro-team%40latest).
 
-This session could not start the workflow because GitHub rejected the
-repository push for lack of HTTPS credentials. The workflow configuration is
-present locally, but no x86 Actions result has been collected yet.
+Run `50297915238` executed on GitHub Actions after the `dev` branch sync. The
+GCC job reported Ubuntu 24.04.5 on an Azure x86-64 VM, Linux 7.0.0-1020-azure,
+and four logical CPUs mapping to two distinct physical cores. GCC 13.3 built
+the project and the native tests passed. This run predates the updated
+benchmark placement suite: the ring baseline and pinned run completed, while
+the queue pinned run was skipped because only two distinct physical cores were
+detected. Kernel isolation was unavailable (zero isolated CPUs). These results
+validate a hosted x86 build/test path, not NUMA placement or production
+latency. The next CI run should exercise the suite logical-CPU fallback and
+report NUMA and kernel-bypass skips where unavailable.
 
 ### CloudLab: candidate for bare-metal NUMA and DPDK
 
@@ -167,10 +176,13 @@ This requires compatible hardware and an installed/configured stack (for
 example, DPDK with a supported NIC and hugepage/IOMMU setup, or another
 documented userspace networking stack). First record NIC model, firmware,
 driver, queue configuration, link speed, CPU/NUMA affinity, and packet size.
-Run only where the runner is explicitly provisioned for this purpose; do not
-change host network ownership or bind a device as part of ordinary repository
-validation. Compare packet rate and latency against a documented kernel-network
-baseline with the same packet workload.
+There is no feed-handler or packet-processing benchmark target in this
+repository yet, so the suite reports kernel-bypass mode as unavailable. The
+standard GitHub-hosted VM is not provisioned with a dedicated NIC, VFIO/IOMMU
+ownership, or hugepages for meaningful DPDK measurements. Add a kernel-network
+baseline and a packet workload before attempting a kernel-bypass comparison on
+a specifically provisioned bare-metal runner. Do not change host network
+ownership or bind a device during ordinary repository validation.
 
 The repository is public, and its source may be used on public runners. Keep
 credentials and unrelated private data out of workflows. Results still need an

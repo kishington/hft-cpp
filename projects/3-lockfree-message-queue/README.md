@@ -65,9 +65,10 @@ are not collected. Results describe this instrumented harness on the current
 host.
 
 Run `python3 scripts/benchmark_suite.py` after building to execute the
-unpinned baseline, pinned-affinity variant, and isolated-CPU variant when the
-kernel exposes eligible isolated CPUs. Missing isolation support is reported
-as a skip. `--modes baseline,pinned` explicitly omits the isolation attempt.
+unpinned baseline and every supported affinity, isolated-CPU, and NUMA mode.
+Unsupported placement modes are reported as skips. Kernel-bypass mode is
+reported as unavailable until a networking benchmark target exists.
+`--modes baseline,pinned` explicitly limits the run to baseline and affinity.
 
 By default, the benchmark leaves worker placement to the OS scheduler. On
 Linux, optional affinity can be requested with `HFT_BENCH_CPUS`, for example:
@@ -162,8 +163,3 @@ the payload lifetime begun/ended, what does a stalled thread block, and do
 CAS success and failure orders satisfy the language rules? Validate not just
 compilation but full/empty boundaries, reuse, multiple producers/consumers,
 sanitizers, and the progress guarantee you actually claim.
-
-For HFT interviews, be ready to explain safe slot reuse, release/acquire
-publication, the exact capacity bound, why a stalled reservation can block
-FIFO consumers, why SPSC can avoid CAS, and how you would design a benchmark
-that separates queue cost from clock, scheduler, and payload-copy costs.
