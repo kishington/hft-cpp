@@ -36,6 +36,13 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install --no-install-recommends -y cmake g++ pkg-config libdpdk-dev
+      - name: Record DPDK compile environment
+        run: |
+          uname -a
+          lscpu
+          g++ --version
+          cmake --version
+          pkg-config --modversion libdpdk
       - name: Configure optional DPDK target
         run: cmake -S . -B build-dpdk -DCMAKE_BUILD_TYPE=Release -DHFT_CPP_BUILD_DPDK_FEED_HANDLER=ON
       - name: Compile optional DPDK target
