@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <cstring>
 #include <algorithm>
+#include <random>
 #include <vector>
 
 class CacheOptimizer {
@@ -61,12 +62,14 @@ private:
   std::vector<size_t> indices;
 
 public:
-  RandomAccessor(size_t n) : indices(n) {
+  explicit RandomAccessor(size_t n, std::uint32_t seed = 0x5EEDu)
+      : indices(n) {
     for (size_t i = 0; i < n; i++) {
       indices[i] = i;
     }
-    // Randomize indices
-    std::random_shuffle(indices.begin(), indices.end());
+    // Use a local deterministic generator so runs are reproducible.
+    std::mt19937 generator(seed);
+    std::shuffle(indices.begin(), indices.end(), generator);
   }
 
   void access_pattern(const T* data, size_t n) {

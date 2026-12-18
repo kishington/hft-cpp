@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run native queue benchmarks in every requested, available placement mode."""
+"""Run native benchmarks in every requested, available placement mode."""
 
 from __future__ import annotations
 
@@ -15,6 +15,7 @@ ROOT = Path(__file__).resolve().parents[1]
 BENCHMARKS = {
     "ringbuffer": ("projects/2-waitfree-ringbuffer/bench_ringbuffer", 2),
     "message_queue": ("projects/3-lockfree-message-queue/bench_queue", 4),
+    "udp_feed_handler": ("projects/8-feed-handler/bench_feed_handler", 2),
 }
 
 
@@ -224,7 +225,8 @@ def main() -> int:
                                           args.messages))
 
     if "kernel-bypass" in modes:
-        print("SKIP kernel-bypass: no packet/feed-handler benchmark target exists in this repository")
+        print("SKIP kernel-bypass: the optional DPDK target is not run by the generic suite; "
+              "it requires an explicitly provisioned NIC and device ownership")
 
     return 0 if all(results) else 1
 

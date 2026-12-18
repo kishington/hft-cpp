@@ -1,0 +1,75 @@
+# Engineering lessons
+
+This log records concrete defects and experiments from the native systems work.
+Each entry separates measured evidence from reasoning that still needs profiling.
+
+## C++20 random permutation portability
+
+- **Symptom:** The full build failed with Clang 21 because `std::random_shuffle`
+  is not present.
+- **Root cause:** The cache experiment used an algorithm removed from the C++
+  standard library in C++17. GCC 14 had already warned about its deprecation.
+- **Evidence:** Clang 21 failed in `projects/6-cache-optimization/cache.hpp`;
+  the portable AArch64 GCC build had not made this source failure obvious.
+- **Correction:** Use `std::shuffle` with a local `std::mt19937` and an explicit
+  default seed. This avoids shared global random state and makes a run
+  reproducible for a given standard-library implementation.
+- **Trade-off:** A fixed seed is appropriate for a controlled access-pattern
+  experiment, but it is not a cryptographic source of randomness and the exact
+  permutation is not guaranteed to match across standard libraries.
+- **Validation:** Instantiate and execute `RandomAccessor` in the cache test;
+  build the full project with GCC 14.2 and Clang 21 and run the CTest suite.
+- **Follow-up questions:** Why does `std::shuffle` need a generator? What does
+  the seed make reproducible, and what can still differ across platforms?
+
+## UDP receive timeout accounting
+
+- **Symptom:** Repeated receive attempts could restart the caller's timeout.
+- **Root cause:** The monotonic deadline was created inside the retry loop.
+  If readiness raced with another receive or `recvmsg` was interrupted, a
+  retry could begin a fresh wait interval.
+- **Evidence:** Source review showed the deadline initialization inside the
+  outer loop. Existing tests covered an empty-socket timeout and loopback
+  delivery; they did not force a readiness race.
+- **Correction:** Calculate one `steady_clock` deadline per `receive` call and
+  reuse it across receive and poll retries.
+- **Trade-off:** A monotonic-clock read is added once per call. The wait remains
+  poll-based and the nonblocking receive attempt remains the fast path.
+- **Validation:** Full GCC and Clang builds and 6/6 CTest tests passed; the
+  feed-handler test also passed under UndefinedBehaviorSanitizer. No dedicated
+  deterministic race-injection test exists yet.
+- **Follow-up questions:** Why use a monotonic clock for a timeout? How should
+  `EINTR` affect a bounded wait? What race exists between readiness and
+  consuming a datagram?
+
+## Loopback receive benchmark interpretation
+
+- **Symptom:** One comparison suggested that the direct nonblocking receive
+  path regressed throughput and tail latency compared with poll-before-receive.
+- **Evidence:** Three current 10,000-message runs measured 23.6k, 26.6k, and
+  27.6k decoded messages/s. Their median p50/p99/p99.9 were 66.8 us, 598.7 us,
+  and 1.11 ms. Every run decoded all messages. The old poll-first baseline is
+  only one earlier sample: 23.4k/s and 86.0/607.7/926.6 us at p50/p99/p99.9.
+- **Interpretation:** These are not controlled matched trials. The throughput
+  and tail differences do not establish causality or a performance win. The
+  phone scheduler, heterogeneous core selection, frequency and thermal state,
+  timestamping, socket syscalls, and loopback scheduling can all contribute.
+  `taskset` was present; `strace`, `perf`, and `numactl` were not found.
+- **Measurement boundary:** The message timestamp is captured before encoding
+  and `sendto`; the receiver timestamp is taken after decode. This includes
+  encoding, socket submission, the kernel loopback path, scheduling, receive,
+  decode, and clock reads. It is not wire or NIC latency.
+- **Next experiment:** Repeat matched poll-first/direct-first trials in
+  alternating order, preserve the same build and payload, and use syscall
+  tracing or profiling on a capable host. Also measure parser-only and batched
+  receive paths separately before comparing with production feed-handler
+  figures. Any batching or kernel-bypass change should be justified by those
+  profiles.
+
+## Sanitizer environment limitation
+
+AddressSanitizer built but could not start in Android PRoot: its allocator
+reported an address-space initialization CHECK before the test ran. This is an
+environment limitation, not evidence of a source defect. UndefinedBehaviorSanitizer
+ran successfully for the feed-handler test. Recheck AddressSanitizer on a
+supported x86-64 Linux runner.

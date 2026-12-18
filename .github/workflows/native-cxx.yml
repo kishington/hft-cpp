@@ -27,3 +27,23 @@ jobs:
         run: ctest --test-dir build --output-on-failure
       - name: Run available placement benchmark modes
         run: python3 scripts/benchmark_suite.py --messages 50000
+
+  dpdk-compile:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+      - name: Install DPDK development package
+        run: |
+          sudo apt-get update
+          sudo apt-get install --no-install-recommends -y cmake g++ pkg-config libdpdk-dev
+      - name: Record DPDK compile environment
+        run: |
+          uname -a
+          lscpu
+          g++ --version
+          cmake --version
+          pkg-config --modversion libdpdk
+      - name: Configure optional DPDK target
+        run: cmake -S . -B build-dpdk -DCMAKE_BUILD_TYPE=Release -DHFT_CPP_BUILD_DPDK_FEED_HANDLER=ON
+      - name: Compile optional DPDK target
+        run: cmake --build build-dpdk --target dpdk_feed_handler --parallel 2
