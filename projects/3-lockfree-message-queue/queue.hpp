@@ -1,109 +1,91 @@
 #pragma once
 
-#include <atomic>
+#include "ringbuffer.hpp"
+
+#include <array>
+#include <cstddef>
 #include <cstdint>
 #include <cstring>
-#include <vector>
+#include <limits>
+#include <memory>
+#include <utility>
 
-template <size_t MESSAGE_SIZE = 256, size_t POOL_SIZE = 100000>
-class LockFreeMessageQueue {
-private:
-  struct Node {
-    int64_t timestamp_ns;
-    uint8_t message[MESSAGE_SIZE];
-    std::atomic<Node*> next{nullptr};
+template <std::size_t MESSAGE_SIZE = 256, std::size_t POOL_SIZE = 100000>
+class BoundedMessageQueue {
+  static_assert(MESSAGE_SIZE > 0, "MESSAGE_SIZE must be positive");
+  static_assert(POOL_SIZE > 0, "POOL_SIZE must be positive");
+  static_assert(POOL_SIZE <= std::numeric_limits<std::uint64_t>::max() / 2,
+                "POOL_SIZE must be less than half the sequence counter range");
+
+  struct Message {
+    std::array<std::uint8_t, MESSAGE_SIZE> payload;
+    std::size_t length;
+    std::int64_t timestamp_ns;
   };
 
-  // Pre-allocated node pool (no malloc/free in hot path)
-  std::vector<Node> node_pool;
-  alignas(64) std::atomic<Node*> free_list;
-
-  // Head and tail for FIFO ordering
-  alignas(64) std::atomic<Node*> head;
-  alignas(64) std::atomic<Node*> tail;
+  using Ring = BoundedRingBuffer<Message, POOL_SIZE>;
+  std::unique_ptr<Ring> ring_;
 
 public:
-  LockFreeMessageQueue() : node_pool(POOL_SIZE) {
-    // Link all nodes into free list
-    for (size_t i = 0; i < POOL_SIZE - 1; i++) {
-      node_pool[i].next.store(&node_pool[i + 1], std::memory_order_relaxed);
-    }
-    node_pool[POOL_SIZE - 1].next.store(nullptr, std::memory_order_relaxed);
+  static constexpr std::size_t message_capacity = MESSAGE_SIZE;
+  static constexpr std::size_t queue_capacity = POOL_SIZE;
 
-    // Initialize free list and sentinel node
-    free_list.store(&node_pool[0], std::memory_order_release);
-    Node* sentinel = new Node();
-    head.store(sentinel, std::memory_order_relaxed);
-    tail.store(sentinel, std::memory_order_relaxed);
+  BoundedMessageQueue() : ring_(std::make_unique<Ring>()) {}
+
+  BoundedMessageQueue(const BoundedMessageQueue&) = delete;
+  BoundedMessageQueue& operator=(const BoundedMessageQueue&) = delete;
+  BoundedMessageQueue(BoundedMessageQueue&&) = delete;
+  BoundedMessageQueue& operator=(BoundedMessageQueue&&) = delete;
+
+  bool enqueue(const std::uint8_t* message, std::size_t length,
+               std::int64_t timestamp_ns) noexcept {
+    if (length > MESSAGE_SIZE || (length != 0 && message == nullptr)) {
+      return false;
+    }
+
+    Message value;
+    value.length = length;
+    value.timestamp_ns = timestamp_ns;
+    if (length != 0) {
+      std::memcpy(value.payload.data(), message, length);
+    }
+    return ring_->push_mpmc(std::move(value));
   }
 
-  ~LockFreeMessageQueue() {
-    // Clean up sentinel
-    delete head.load();
+  // The legacy overload assumes the destination has MESSAGE_SIZE bytes.
+  bool dequeue(std::uint8_t* message, std::size_t& length,
+               std::int64_t& timestamp_ns) noexcept {
+    return dequeue(message, MESSAGE_SIZE, length, timestamp_ns);
   }
 
-  // Enqueue message (lock-free)
-  bool enqueue(const uint8_t* msg, size_t len, int64_t ts) {
-    if (len > MESSAGE_SIZE) return false;
-
-    // Try to allocate a node from free list
-    Node* new_node = free_list.load(std::memory_order_acquire);
-    if (!new_node) return false;  // No free nodes
-
-    // CAS to remove from free list
-    Node* next_free = new_node->next.load(std::memory_order_relaxed);
-    if (!free_list.compare_exchange_strong(new_node, next_free,
-                                            std::memory_order_release,
-                                            std::memory_order_acquire)) {
-      return false;  // Failed to grab node
+  // Validate the destination before consuming, so a short buffer never loses
+  // a queued message. The destination must have room for MESSAGE_SIZE bytes.
+  bool dequeue(std::uint8_t* message, std::size_t output_capacity,
+               std::size_t& length, std::int64_t& timestamp_ns) noexcept {
+    if (output_capacity < MESSAGE_SIZE || message == nullptr) {
+      return false;
     }
 
-    // Initialize node
-    new_node->timestamp_ns = ts;
-    std::memcpy(new_node->message, msg, len);
-    new_node->next.store(nullptr, std::memory_order_relaxed);
-
-    // Link into queue
-    Node* last = tail.load(std::memory_order_relaxed);
-    while (!last->next.compare_exchange_weak(nullptr, new_node,
-                                              std::memory_order_release,
-                                              std::memory_order_relaxed)) {
-      last = tail.load(std::memory_order_acquire);
+    Message value;
+    if (!ring_->pop_mpmc(value)) {
+      return false;
     }
-    tail.store(new_node, std::memory_order_release);
+
+    if (value.length != 0) {
+      std::memcpy(message, value.payload.data(), value.length);
+    }
+    length = value.length;
+    timestamp_ns = value.timestamp_ns;
     return true;
   }
 
-  // Dequeue message (lock-free)
-  bool dequeue(uint8_t* msg, size_t& len, int64_t& ts) {
-    Node* first = head.load(std::memory_order_acquire);
-    Node* next = first->next.load(std::memory_order_acquire);
-
-    if (!next) return false;  // Queue empty (only sentinel)
-
-    // Copy data
-    std::memcpy(msg, next->message, MESSAGE_SIZE);
-    len = MESSAGE_SIZE;
-    ts = next->timestamp_ns;
-
-    // Try to advance head
-    if (head.compare_exchange_strong(first, next,
-                                      std::memory_order_release,
-                                      std::memory_order_acquire)) {
-      // Return node to free list
-      Node* old_head = first;
-      old_head->next.store(free_list.load(std::memory_order_relaxed),
-                           std::memory_order_relaxed);
-      while (!free_list.compare_exchange_weak(old_head->next, old_head,
-                                               std::memory_order_release,
-                                               std::memory_order_relaxed)) {}
-      return true;
-    }
-    return false;
-  }
-
-  size_t approximate_size() const {
-    // Rough estimate (not exact due to concurrency)
-    return POOL_SIZE;
+  std::size_t approximate_size() const noexcept {
+    return ring_->approximate_size();
   }
 };
+
+// Source compatibility for the original type name. The implementation uses a
+// CAS-based MPMC ring and makes no formal lock-free progress guarantee when a
+// thread is suspended after reserving a position.
+template <std::size_t MESSAGE_SIZE = 256, std::size_t POOL_SIZE = 100000>
+using LockFreeMessageQueue = BoundedMessageQueue<MESSAGE_SIZE, POOL_SIZE>;

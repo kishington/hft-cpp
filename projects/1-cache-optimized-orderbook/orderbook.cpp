@@ -1,106 +1,201 @@
 #include "orderbook.hpp"
+
 #include <algorithm>
+#include <utility>
 
-void CacheOptimizedOrderBook::add_order(int id, int price_cents, int qty, Side side) {
-  if (price_cents < MIN_PRICE || price_cents > MAX_PRICE) {
-    return;  // Out of range
+CacheOptimizedOrderBook::CacheOptimizedOrderBook(std::size_t order_capacity)
+    : bids_(price_level_count),
+      asks_(price_level_count),
+      order_pool_(order_capacity),
+      free_head_(order_capacity == 0 ? no_order : 0) {
+  order_index_.reserve(order_capacity);
+  for (std::size_t index = 0; index < order_capacity; ++index) {
+    order_pool_[index].next_free =
+        index + 1 < order_capacity ? index + 1 : no_order;
   }
-
-  int idx = price_cents - MIN_PRICE;
-  auto& level = (side == Side::BUY) ? bids[idx] : asks[idx];
-
-  if (level.count >= MAX_ORDERS_PER_LEVEL) {
-    return;  // Level full
-  }
-
-  level.orders[level.count] = {id, qty, timestamp_counter++};
-  level.count++;
-  order_index[id] = {side, (uint16_t)idx};
 }
 
-void CacheOptimizedOrderBook::cancel_order(int id) {
-  auto it = order_index.find(id);
-  if (it == order_index.end()) {
-    return;  // Order not found
-  }
-
-  auto [side, price_idx] = it->second;
-  auto& level = (side == Side::BUY) ? bids[price_idx] : asks[price_idx];
-
-  // Find and remove using swap-and-pop
-  for (uint16_t i = 0; i < level.count; i++) {
-    if (level.orders[i].id == id) {
-      std::swap(level.orders[i], level.orders[--level.count]);
-      break;
-    }
-  }
-
-  order_index.erase(it);
+CacheOptimizedOrderBook::OrderLevel& CacheOptimizedOrderBook::level_for(
+    Side side, std::size_t price_index) noexcept {
+  return side == Side::BUY ? bids_[price_index] : asks_[price_index];
 }
 
-std::vector<Trade> CacheOptimizedOrderBook::match_market_order(int qty, Side side) {
+const CacheOptimizedOrderBook::OrderLevel&
+CacheOptimizedOrderBook::level_for(Side side,
+                                   std::size_t price_index) const noexcept {
+  return side == Side::BUY ? bids_[price_index] : asks_[price_index];
+}
+
+void CacheOptimizedOrderBook::unlink_and_release(
+    std::size_t node_index) noexcept {
+  OrderNode& node = order_pool_[node_index];
+  OrderLevel& level = level_for(node.side, node.price_index);
+
+  if (node.previous == no_order) {
+    level.head = node.next;
+  } else {
+    order_pool_[node.previous].next = node.next;
+  }
+  if (node.next == no_order) {
+    level.tail = node.previous;
+  } else {
+    order_pool_[node.next].previous = node.previous;
+  }
+
+  --level.count;
+  level.total_quantity -= node.order.qty;
+  node.previous = no_order;
+  node.next = no_order;
+  node.next_free = free_head_;
+  free_head_ = node_index;
+}
+
+bool CacheOptimizedOrderBook::add_order(int id, int price_cents, int qty,
+                                        Side side) {
+  if (id < 0 || qty <= 0 || price_cents < min_price ||
+      price_cents > max_price || free_head_ == no_order) {
+    return false;
+  }
+
+  const auto price_index =
+      static_cast<std::size_t>(price_cents - min_price);
+  const std::size_t node_index = free_head_;
+  const auto [entry, inserted] = order_index_.try_emplace(id, node_index);
+  (void)entry;
+  if (!inserted) {
+    return false;
+  }
+
+  OrderNode& node = order_pool_[node_index];
+  free_head_ = node.next_free;
+  node.order = Order{id, qty, timestamp_counter_++};
+  node.price_index = price_index;
+  node.side = side;
+  node.previous = no_order;
+  node.next = no_order;
+  node.next_free = no_order;
+
+  OrderLevel& level = level_for(side, price_index);
+  node.previous = level.tail;
+  if (level.tail == no_order) {
+    level.head = node_index;
+  } else {
+    order_pool_[level.tail].next = node_index;
+  }
+  level.tail = node_index;
+  ++level.count;
+  level.total_quantity += qty;
+  return true;
+}
+
+bool CacheOptimizedOrderBook::cancel_order(int id) {
+  const auto entry = order_index_.find(id);
+  if (entry == order_index_.end()) {
+    return false;
+  }
+
+  const std::size_t node_index = entry->second;
+  order_index_.erase(entry);
+  unlink_and_release(node_index);
+  return true;
+}
+
+std::vector<Trade> CacheOptimizedOrderBook::match_market_order(int qty,
+                                                               Side side) {
   std::vector<Trade> trades;
-  auto& opposite_side = (side == Side::BUY) ? asks : bids;
-  int start_idx = (side == Side::BUY) ? 0 : PRICE_LEVELS - 1;
-  int direction = (side == Side::BUY) ? 1 : -1;
+  if (qty <= 0) {
+    return trades;
+  }
 
-  for (int i = start_idx; qty > 0 && i >= 0 && i < PRICE_LEVELS; i += direction) {
-    auto& level = opposite_side[i];
-    while (qty > 0 && level.count > 0) {
-      auto& order = level.orders[0];
-      int match_qty = std::min(qty, order.qty);
-      trades.push_back({side == Side::BUY ? -1 : order.id,
-                        side == Side::BUY ? order.id : -1,
-                        i + MIN_PRICE, match_qty});
-      qty -= match_qty;
+  Side resting_side = side == Side::BUY ? Side::SELL : Side::BUY;
+  int price_index = side == Side::BUY
+                        ? 0
+                        : static_cast<int>(price_level_count) - 1;
+  const int direction = side == Side::BUY ? 1 : -1;
 
-      if (match_qty == order.qty) {
-        std::swap(level.orders[0], level.orders[--level.count]);
-        order_index.erase(order.id);
+  while (qty > 0 && price_index >= 0 &&
+         price_index < static_cast<int>(price_level_count)) {
+    OrderLevel& level =
+        level_for(resting_side, static_cast<std::size_t>(price_index));
+    while (qty > 0 && level.head != no_order) {
+      const std::size_t node_index = level.head;
+      OrderNode& node = order_pool_[node_index];
+      const int matched_qty = std::min(qty, node.order.qty);
+      const int resting_order_id = node.order.id;
+
+      if (side == Side::BUY) {
+        trades.push_back(
+            Trade{-1, resting_order_id, price_index + min_price, matched_qty});
       } else {
-        order.qty -= match_qty;
+        trades.push_back(
+            Trade{resting_order_id, -1, price_index + min_price, matched_qty});
+      }
+
+      qty -= matched_qty;
+      if (matched_qty == node.order.qty) {
+        order_index_.erase(resting_order_id);
+        unlink_and_release(node_index);
+      } else {
+        node.order.qty -= matched_qty;
+        level.total_quantity -= matched_qty;
       }
     }
+    price_index += direction;
   }
 
-  trade_log.insert(trade_log.end(), trades.begin(), trades.end());
+  trade_log_.insert(trade_log_.end(), trades.begin(), trades.end());
   return trades;
 }
 
-int CacheOptimizedOrderBook::best_bid() const {
-  for (int i = PRICE_LEVELS - 1; i >= 0; i--) {
-    if (bids[i].count > 0) {
-      return i + MIN_PRICE;
+int CacheOptimizedOrderBook::best_bid() const noexcept {
+  for (int index = static_cast<int>(price_level_count) - 1; index >= 0;
+       --index) {
+    if (bids_[static_cast<std::size_t>(index)].count != 0) {
+      return index + min_price;
     }
   }
   return -1;
 }
 
-int CacheOptimizedOrderBook::best_ask() const {
-  for (int i = 0; i < PRICE_LEVELS; i++) {
-    if (asks[i].count > 0) {
-      return i + MIN_PRICE;
+int CacheOptimizedOrderBook::best_ask() const noexcept {
+  for (std::size_t index = 0; index < price_level_count; ++index) {
+    if (asks_[index].count != 0) {
+      return static_cast<int>(index) + min_price;
     }
   }
   return -1;
 }
 
-int CacheOptimizedOrderBook::get_bid_size_at(int price_cents) const {
-  if (price_cents < MIN_PRICE || price_cents > MAX_PRICE) return 0;
-  int idx = price_cents - MIN_PRICE;
-  int total = 0;
-  for (uint16_t i = 0; i < bids[idx].count; i++) {
-    total += bids[idx].orders[i].qty;
+std::int64_t CacheOptimizedOrderBook::get_bid_size_at(
+    int price_cents) const noexcept {
+  if (price_cents < min_price || price_cents > max_price) {
+    return 0;
   }
-  return total;
+  const auto index = static_cast<std::size_t>(price_cents - min_price);
+  return bids_[index].total_quantity;
 }
 
-int CacheOptimizedOrderBook::get_ask_size_at(int price_cents) const {
-  if (price_cents < MIN_PRICE || price_cents > MAX_PRICE) return 0;
-  int idx = price_cents - MIN_PRICE;
-  int total = 0;
-  for (uint16_t i = 0; i < asks[idx].count; i++) {
-    total += asks[idx].orders[i].qty;
+std::int64_t CacheOptimizedOrderBook::get_ask_size_at(
+    int price_cents) const noexcept {
+  if (price_cents < min_price || price_cents > max_price) {
+    return 0;
   }
-  return total;
+  const auto index = static_cast<std::size_t>(price_cents - min_price);
+  return asks_[index].total_quantity;
+}
+
+void CacheOptimizedOrderBook::clear() noexcept {
+  std::fill(bids_.begin(), bids_.end(), OrderLevel{});
+  std::fill(asks_.begin(), asks_.end(), OrderLevel{});
+  order_index_.clear();
+  trade_log_.clear();
+
+  free_head_ = order_pool_.empty() ? no_order : 0;
+  for (std::size_t index = 0; index < order_pool_.size(); ++index) {
+    order_pool_[index].next_free =
+        index + 1 < order_pool_.size() ? index + 1 : no_order;
+    order_pool_[index].previous = no_order;
+    order_pool_[index].next = no_order;
+  }
+  timestamp_counter_ = 0;
 }

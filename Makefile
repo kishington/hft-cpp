@@ -1,18 +1,20 @@
+BUILD_DIR ?= build
+
 build:
-	mkdir -p build
-	cd build && cmake .. && make -j$(nproc)
+	cmake -S . -B $(BUILD_DIR)
+	cmake --build $(BUILD_DIR) --parallel
 
-test:
-	cd build && make test
+test: build
+	ctest --test-dir $(BUILD_DIR) --output-on-failure
 
-bench:
-	cd build && ./projects/1-cache-optimized-orderbook/bench_orderbook
-	cd build && ./projects/2-waitfree-ringbuffer/bench_ringbuffer
-	cd build && ./projects/3-lockfree-message-queue/bench_queue
-	cd build && ./projects/5-latency-timer/bench_timer
-	cd build && ./projects/6-cache-optimization/bench_cache
+bench: build
+	./$(BUILD_DIR)/projects/1-cache-optimized-orderbook/bench_orderbook
+	./$(BUILD_DIR)/projects/2-waitfree-ringbuffer/bench_ringbuffer
+	./$(BUILD_DIR)/projects/3-lockfree-message-queue/bench_queue
+	./$(BUILD_DIR)/projects/6-cache-optimization/bench_cache
+	./$(BUILD_DIR)/projects/7-branch-prediction/bench_branch
 
 clean:
-	rm -rf build
+	cmake -E rm -rf $(BUILD_DIR)
 
 .PHONY: build test bench clean
