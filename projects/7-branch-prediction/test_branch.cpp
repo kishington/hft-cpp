@@ -1,8 +1,17 @@
 #include "branch.hpp"
-#include <cassert>
-#include <iostream>
 #include <cstdlib>
-#include <cstring>
+#include <iostream>
+
+namespace {
+
+void check(bool condition, const char* message) {
+  if (!condition) {
+    std::cerr << "Check failed: " << message << "\n";
+    std::exit(1);
+  }
+}
+
+}  // namespace
 
 void test_branch_prediction() {
   std::cout << "Testing branch prediction techniques...\n";
@@ -15,19 +24,19 @@ void test_branch_prediction() {
 
   // Test unpredictable branch
   uint64_t result1 = BranchPredictor::unpredictable_branch(data, 1000);
-  assert(result1 > 0);
+  check(result1 > 0, "unpredictable_branch returned non-positive sum");
 
   // Test predictable branch
   uint64_t result2 = BranchPredictor::predictable_branch(data, 1000);
-  assert(result2 == result1);
+  check(result2 == result1, "predictable_branch result mismatch");
 
   // Test branchless computation
   uint64_t result3 = BranchPredictor::branchless_computation(data, 1000);
-  assert(result3 == result1);
+  check(result3 == result1, "branchless_computation result mismatch");
 
   // Test CMov computation
   uint64_t result4 = BranchPredictor::cmov_computation(data, 1000);
-  assert(result4 == result1);
+  check(result4 == result1, "cmov_computation result mismatch");
 
   std::cout << "✓ All branch variations produce same result\n";
 }
@@ -42,7 +51,7 @@ void test_lookup_table() {
   uint64_t result = lut.process_with_lut(data, 1000);
 
   uint64_t expected = BranchPredictor::branchless_computation(data, 1000);
-  assert(result == expected);
+  check(result == expected, "lookup table result mismatch");
 
   std::cout << "✓ Lookup table optimization test passed\n";
 }
@@ -55,7 +64,7 @@ void test_vectorized() {
 
   uint64_t result1 = VectorizedBranch::vectorized_computation(data, 1000);
   uint64_t result2 = BranchPredictor::branchless_computation(data, 1000);
-  assert(result1 == result2);
+  check(result1 == result2, "vectorized_computation result mismatch");
 
   std::cout << "✓ Vectorized computation test passed\n";
 }
@@ -76,7 +85,7 @@ void test_data_layout() {
   }
   uint64_t soa_result = DataLayoutOptimizer::soa_processing(soa_data);
 
-  assert(aos_result == soa_result);
+  check(aos_result == soa_result, "AoS and SoA results mismatch");
 
   std::cout << "✓ Data layout test passed\n";
 }
