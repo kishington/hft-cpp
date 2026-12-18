@@ -1,65 +1,60 @@
 # Architecture Context and Evolution Plan
 
-This document explains how the modules in this repository fit together, the engineering rationale behind recent commits, and the phased refactoring roadmap for moving from isolated micro-experiments to a cohesive low-latency market-data and order-book pipeline.
+This note lays out how the projects in this repository fit together, why recent changes landed the way they did, and the next steps for moving from standalone building blocks to an integrated market-data and order-book pipeline.
 
 ## Project goal
 
-Build a verifiable, reproducible C++20 low-latency trading-systems laboratory where every performance claim is backed by tests, sanitizers, explicit timing boundaries, and documented hardware/OS metadata.
+Build a C++20 low-latency systems repository where design choices and performance claims are backed by tests, sanitizers, explicit timing boundaries, and recorded hardware/OS details.
 
-The long-term technical target is an end-to-end deterministic pipeline:
+The target architecture is a replay and integration pipeline connecting the core modules:
 
 ```text
 UDP / DPDK RX (project 8)
     -> MDP1 decode & sequence tracking (project 8)
     -> Wait-free SPSC ring handoff (project 2)
-    -> Zero-allocation limit order book (project 1)
+    -> Bounded-pool limit order book (project 1)
 ```
 
-Supporting modules (`3-lockfree-message-queue`, `4-numa-optimization`, `5-latency-timer`, `6-cache-optimization`, `7-branch-prediction`) isolate specific concurrency, memory-placement, CPU-counter, cache, and branch behaviors before or alongside integrating them into the main pipeline.
+Today, the kernel UDP receiver (`feed_handler`) and optional DPDK receiver (`dpdk_feed_handler`) are separate RX entry points sharing the decoder and `sequence_tracker.hpp`. Sequence tracking counts forward gaps and ignores stale sequences, without gap recovery or retransmission. Before wiring the full pipeline, the downstream consumer contract and gap/drop policy need to be explicit.
 
-## Logic behind recent commits
+Supporting modules (`3-lockfree-message-queue`, `4-numa-optimization`, `5-latency-timer`, `6-cache-optimization`, `7-branch-prediction`) isolate specific concurrency, memory-placement, timer, cache, and branch behaviors.
 
-Understanding why recent PRs were structured the way they were prevents accidental regressions:
+## Context behind recent commits
 
-1. **PR #1 & commit `bf5404b` (`Repair bounded message queue and native benchmarks`)**
-   - Replaced the original linked-node lock-free queue with a bounded sequence-stamped ring design backed by pre-allocated slots, avoiding dynamic node allocation and unsafe reclamation/ABA issues.
-   - Reduced the order book from a huge inline object to a bounded order-node pool with index-linked per-level FIFO lists, making memory footprint explicit and bounded.
-2. **PR #3 & PR #4 (`35c4292`, `4cb2a60`, `5f23b41` — placement benchmark modes and hosted x86 evidence)**
-   - Added `projects/common/benchmark_affinity.hpp` and `scripts/benchmark_suite.py` with capability-aware modes (`baseline`, `pinned`, `isolated`, `numa`, `kernel-bypass`), skipping unavailable modes explicitly instead of fabricating results on mobile PRoot or shared cloud VMs.
-   - Ranked CPUs by Linux sysfs `cpu_capacity` so heterogeneous ARM cores do not silently pin latency benchmarks onto low-power cores.
-   - Separated GitHub-hosted x86-64 CI results from bare-metal claims in `docs/benchmark-environments.md`, and replaced coaching-style notes with design trade-off explanations.
-3. **PR #5 (`5aecb9c` — repository layout)**
-   - Added a concise directory tree in `README.md` so contributors can locate projects, shared helpers, scripts, and CI quickly.
-4. **PR #6 (`a86d458`, `5f43c4b`, `6ed8a04`, `2574014` — feed handler, C++20 fix, lessons, DPDK CI)**
-   - Built `8-feed-handler` with a 36-byte big-endian `MDP1` protocol, allocation-free `std::span` parser, modular 32-bit sequence tracker, and RAII kernel UDP receiver before attempting kernel-bypass measurements.
-   - Reused a single `steady_clock` deadline across `recvmsg` / `poll` retries so readiness races or `EINTR` do not reset caller timeouts.
-   - Replaced removed `std::random_shuffle` in `6-cache-optimization` with seeded `std::shuffle` (`std::mt19937`) after Clang 21 exposed the C++20 portability break.
-   - Added a separate `dpdk-compile` CI job in `.github/workflows/native-cxx.yml` while explicitly marking DPDK runtime performance as untested without a provisioned NIC.
+1. **PR #1 & `bf5404b` (queue and order-book rework):** Replaced the linked-node lock-free queue with a bounded sequence-stamped ring backed by pre-allocated slots, avoiding per-node allocation and ABA/reclamation hazards. Shifted the order book from a ~320 MB inline object to a bounded node pool with index-linked per-level FIFO lists.
+2. **PR #3 & PR #4 (`35c4292`, `4cb2a60`, `5f23b41` — placement modes and x86 CI records):** Added `projects/common/benchmark_affinity.hpp` and `scripts/benchmark_suite.py` with capability-aware modes (`baseline`, `pinned`, `isolated`, `numa`, `kernel-bypass`), skipping unsupported modes explicitly rather than faking results on mobile PRoot or cloud VMs. Added sysfs `cpu_capacity` ranking so heterogeneous ARM cores do not silently pin benchmarks to slow cores, and separated shared GitHub VM smoke numbers from bare-metal claims in `docs/benchmark-environments.md`.
+3. **PR #5 (`5aecb9c` — repository layout):** Added a top-level directory map in `README.md`.
+4. **PR #6 (`a86d458`, `5f43c4b`, `6ed8a04`, `2574014` — feed handler, Clang C++20 fix, lessons, DPDK CI):** Added `8-feed-handler` (36-byte big-endian `MDP1` wire format, allocation-free `std::span` parser, modular 32-bit sequence tracker, RAII kernel UDP receiver) to establish a portable baseline before any DPDK comparison. Reused one `steady_clock` deadline across `recvmsg`/`poll` retries so `EINTR` or readiness races do not restart caller timeouts. Replaced removed `std::random_shuffle` in `6-cache-optimization` with seeded `std::shuffle` (`std::mt19937`) after Clang 21 failed to compile it, and added a compile-only `dpdk-compile` CI job.
 
-## Current technical gaps
+## Current gaps
 
-- **Project isolation:** `projects/1` through `projects/8` compile and test independently; there is no connected feed-to-orderbook replay binary yet.
-- **Hot-path allocations in `1-cache-optimized-orderbook`:** Order ID lookup uses `std::unordered_map` (allocates hash nodes on insert), matching returns dynamically allocated trade vectors, and best bid/ask discovery scans `O(number of price levels)`.
-- **Deferred NUMA module (`4-numa-optimization`):** Excluded in `CMakeLists.txt` pending API, ownership/lifetime, and `libnuma` dependency fixes.
-- **Sanitizer & warning coverage in CI:** `.github/workflows/native-cxx.yml` currently runs Release builds (`g++`, `clang++`) and `dpdk-compile`. It does not yet run ASan, TSan, or UBSan jobs (and ASan cannot initialize in Android PRoot). Clang Release builds also emit unused-variable warnings in assert-based `7-branch-prediction` tests.
-- **Profiling & controlled trials:** Loopback `bench_feed_handler` trials need matched alternating poll-first vs. direct-first runs with `perf`/`strace` on an x86-64 host where those tools exist.
+- **Independent default targets, no connected replay:** Default targets (`1, 2, 3, 6, 7, 8` on non-x86; `5-latency-timer` is x86-only and `4-numa-optimization` is disabled by default in `CMakeLists.txt`) build and test separately. Nothing feeds `8-feed-handler` output into `1-cache-optimized-orderbook` yet.
+- **Order-book hot-path allocations and price scan:** `1-cache-optimized-orderbook` uses `std::unordered_map` for ID lookup (allocates hash nodes on insert), returns dynamically allocated `std::vector` trade logs on match, and scans `O(number of levels)` for best bid/ask.
+- **Project 4 (`4-numa-optimization`):** Excluded in `CMakeLists.txt` pending ownership, lifetime, and `libnuma` fixes.
+- **Release `NDEBUG` test assertions in project 7:** `projects/7-branch-prediction/test_branch.cpp` relies on `assert(...)`. Under `Release` (`-DNDEBUG`), assertions compile away—silently disabling checks and leaving local result variables unused (producing compiler warnings under `-Wall -Wextra`).
+- **Sanitizer CI coverage:** `.github/workflows/native-cxx.yml` runs Release `g++`/`clang++` builds and `dpdk-compile`, but has no ASan, UBSan, or TSan jobs yet (and ASan fails to initialize in Android PRoot).
+- **Unprofiled loopback trials:** `bench_feed_handler` loopback runs need alternating poll-first vs. direct-first trials with `perf`/`strace` on an x86-64 host.
 
-## Phased evolution plan
+## Phased plan
 
-### Phase 1: Hardening and CI coverage
-- Add an x86-64 sanitizer CI job in `.github/workflows/native-cxx.yml` covering ASan + UBSan (all default targets) and TSan (queue/ring-buffer/feed-handler concurrency tests).
-- Resolve the unused-variable warnings in `projects/7-branch-prediction/test_branch.cpp` under Clang Release (`NDEBUG`).
-- Either repair ownership, lifetimes, and `libnuma` detection in `4-numa-optimization` (gating tests cleanly when single-node) or move it to an explicit `archive/` or `experimental/` location so the default numbering has no broken gap.
+### Phase 1: Hardening, test correctness, and CI
+- Add an x86-64 sanitizer matrix in `.github/workflows/native-cxx.yml`:
+  - **ASan + UBSan** across the default non-DPDK build/test targets.
+  - **TSan** on concurrency tests (`2-waitfree-ringbuffer`, `3-lockfree-message-queue`, and `8-feed-handler` loopback tests).
+- Fix `projects/7-branch-prediction/test_branch.cpp` to enforce runtime checks in `Release` builds instead of relying on `assert(...)` alone, eliminating the `NDEBUG` unused-variable warnings and ensuring failures actually fail `ctest`.
+- Decide whether `4-numa-optimization` stays in scope: if yes, fix ownership/lifetimes and gate tests cleanly on `libnuma` and multi-node topology; if not, archive it explicitly rather than carrying an unmaintained module.
 
-### Phase 2: Zero-allocation order book hot path
-- Replace `std::unordered_map` in `1-cache-optimized-orderbook` with a bounded open-addressed or intrusive ID table pre-allocated at construction.
-- Replace allocating `std::vector` trade returns with a caller-supplied output buffer/span or fixed-capacity callback interface.
-- Add a bitset or hierarchical summary over price levels to turn best-bid/ask discovery from `O(levels)` scan into `O(1)` / word-scan, keeping a baseline-vs-indexed benchmark comparison with identical workloads.
+### Phase 2: Measure and trim order-book hot-path overhead
+- Profile and count allocations in `1-cache-optimized-orderbook` under a reproducible `bench_orderbook` workload before changing data structures.
+- Define capacity, full-table, deletion, and probe policies before replacing `std::unordered_map` with a bounded open-addressed or intrusive ID table.
+- Replace allocating `std::vector` trade returns with a caller-owned output span/buffer or bounded callback.
+- Evaluate a price-level bitset or hierarchical summary for best-bid/ask lookup only if profiling shows the `O(levels)` scan matters for the target price range and update mix.
 
-### Phase 3: End-to-end feed-to-book pipeline
-- Create an integration target (or expand `8-feed-handler`) that replays a deterministic sequence of `MDP1` messages (normal updates, gaps, duplicates, out-of-order packets) from the parser/receiver across `2-waitfree-ringbuffer` into `1-cache-optimized-orderbook`.
-- Measure and report stage-by-stage latency distributions (decode, ring handoff, book apply) separately from socket/loopback transport time.
+### Phase 3: Feed-to-book replay integration
+- Add an integration/replay target connecting `8-feed-handler` (parser and sequence tracker) -> `2-waitfree-ringbuffer` -> `1-cache-optimized-orderbook`.
+- Define gap/drop semantics at the replay boundary and test normal, missing-sequence, duplicate, and out-of-order `MDP1` streams.
+- Report decode, ring handoff, and book-apply latency separately from loopback socket transport.
 
-### Phase 4: Controlled x86-64 and kernel-bypass evaluation
-- On a dedicated x86-64 Linux host, run alternating poll-first vs. direct-first `bench_feed_handler` trials and capture `perf` / syscall profiles before changing batching (`recvmmsg`) or wait policies.
-- Only on a deliberately provisioned NIC host (hugepages, VFIO/IOMMU, isolated cores, documented NUMA/NIC topology), run matched kernel UDP vs. DPDK RX comparisons using identical packet streams and timestamp boundaries.
+### Phase 4: Controlled x86-64 profiling and DPDK comparison
+- On an x86-64 Linux host with `perf`/`strace`, run alternating poll-first vs. direct-first `bench_feed_handler` trials before considering `recvmmsg` batching or wait-loop changes.
+- Only on a provisioned NIC host (hugepages, VFIO/IOMMU, isolated cores, documented topology), compare kernel UDP vs. DPDK RX over identical packet bursts and timestamp bounds.

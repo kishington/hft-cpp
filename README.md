@@ -1,14 +1,15 @@
 # HFT C++ Systems Experiments
 
-A C++20 low-latency systems laboratory focused on building deterministic,
-measurement-backed market-data and execution primitives. Each numbered project
-keeps its implementation, tests, benchmark, and design notes together, with the
-end goal of integrating them into an allocation-free feed-to-orderbook pipeline.
+Focused C++20 low-latency systems components covering market-data parsing,
+lock-free queues, order-book layout, and CPU/cache behavior. Each project keeps
+its code, tests, benchmark, and design notes in one place, with the long-term
+target of wiring the feed handler, ring buffer, and order book into a repeatable
+replay and benchmarking pipeline.
 
-See [architecture context and evolution plan](docs/EVOLUTION_PLAN.md) for the
-target pipeline, the rationale behind recent commits, and the phased roadmap,
-and [engineering lessons](docs/engineering-lessons.md) for recorded defects and
-trade-offs.
+See [architecture context and roadmap](docs/EVOLUTION_PLAN.md) for how the
+modules fit together, the context behind recent changes, and upcoming work, and
+[engineering lessons](docs/engineering-lessons.md) for recorded fixes and
+measurement caveats.
 
 ## Projects
 
