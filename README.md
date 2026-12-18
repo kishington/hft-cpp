@@ -18,6 +18,18 @@ build includes the order book, bounded ring and message queues, cache, and
 branch-prediction projects. The NUMA experiment remains excluded pending repairs.
 The timer is included only on x86 targets.
 
+## Repository structure
+
+- `projects/` contains the focused native experiments. Each project directory
+  keeps its implementation, tests, benchmark, and design notes together.
+- `projects/common/` contains shared benchmark support such as thread affinity.
+- `CMakeLists.txt` and the project-level CMake files define the native builds
+  and test targets.
+- `scripts/benchmark_suite.py` runs benchmark placement modes and reports
+  unavailable host capabilities.
+- `docs/` records benchmark environments and their limitations.
+- `.github/workflows/` builds and tests the projects with GCC and Clang.
+
 ## Build and test
 
     cmake -S . -B build
