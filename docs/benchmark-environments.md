@@ -92,16 +92,48 @@ portability and correctness checks; treat benchmark numbers as noisy cloud-VM
 measurements, not bare-metal latency evidence. See the [GitHub-hosted runner
 specifications](https://docs.github.com/en/actions/reference/runners/github-hosted-runners?productId=actions&versionId=free-pro-team%40latest).
 
-Run `50297915238` executed on GitHub Actions after the `dev` branch sync. The
-GCC job reported Ubuntu 24.04.5 on an Azure x86-64 VM, Linux 7.0.0-1020-azure,
-and four logical CPUs mapping to two distinct physical cores. GCC 13.3 built
-the project and the native tests passed. This run predates the updated
-benchmark placement suite: the ring baseline and pinned run completed, while
-the queue pinned run was skipped because only two distinct physical cores were
-detected. Kernel isolation was unavailable (zero isolated CPUs). These results
-validate a hosted x86 build/test path, not NUMA placement or production
-latency. The next CI run should exercise the suite logical-CPU fallback and
-report NUMA and kernel-bypass skips where unavailable.
+The initial x86 run `50297915238` validated the GCC build and native tests, but
+predated the updated placement suite. The later run `50301306906` executed the
+updated suite under both CI compilers. GitHub reported Ubuntu 24.04.5 on an
+Azure hosted VM, Linux 7.0.0-1020-azure, x86-64, four allowed logical CPUs
+across two distinct physical cores, and one visible NUMA node. GCC 13.3 and
+Clang 18.1.3 builds and tests passed. The suite used physical CPUs 0 and 2 for
+the ring affinity case; the four-worker queue case fell back to logical CPUs
+0-3, sharing the two physical cores. Isolation was skipped because zero CPUs
+were kernel-isolated; NUMA was skipped because only one node was visible;
+kernel bypass was skipped because the repository has no packet benchmark
+target.
+
+The 50,000-message placement smoke run reported these queue/ring throughput
+medians (million messages/second):
+
+| Compiler | Workload | Unpinned | Affinity |
+|---|---|---:|---:|
+| GCC 13.3 | SPSC ring | 40.12 | 39.75 |
+| GCC 13.3 | Queue 1P/1C | 10.19 | 9.26 |
+| GCC 13.3 | Queue 2P/2C | 12.07 | 13.89 |
+| Clang 18.1.3 | SPSC ring | 29.04 | 28.65 |
+| Clang 18.1.3 | Queue 1P/1C | 9.12 | 8.20 |
+| Clang 18.1.3 | Queue 2P/2C | 8.98 | 12.56 |
+
+Affinity changed ring throughput by about 1% in this run, reduced queue 1P/1C
+throughput by about 9% with both compilers, and raised queue 2P/2C throughput
+by about 15% with GCC and 40% with Clang. The opposing results show that a
+pinning effect depends on workload and compiler in this smoke test; they do not
+establish a stable causal gain. The VM was shared, the four queue workers ran
+on only two physical cores, there was no kernel isolation, and only one hosted
+run was collected. Scheduler placement and SMT contention are plausible
+contributors, but the data does not isolate them.
+
+These figures are not directly comparable with industry HFT results: this is a
+shared cloud VM, a short queue microbenchmark with a particular payload and
+timing harness, and no production feed or order workload. Industry numbers
+come from different CPUs, NICs, workloads, batching policies, clock methods,
+and isolation. A meaningful comparison needs the same workload on documented
+bare metal with repeated trials. To narrow the gap against a production target,
+first control CPU/core placement and system noise, then profile cache-line
+traffic, atomic contention, payload copies, and timestamp overhead before
+changing the queue algorithm.
 
 ### CloudLab: candidate for bare-metal NUMA and DPDK
 
@@ -138,12 +170,12 @@ and [membership access](https://www.dpdk.org/about/join/).
 
 ### Current access outcome
 
-No suitable third-party session is authenticated or available to this coding
-session. GitHub Actions is the most practical route for x86 compile/test once
-the workflow change reaches GitHub and execution can be triggered. CloudLab is the strongest research route
-for multi-node NUMA and DPDK work if an eligible project grants access. Do not
-upload source to an unrelated public execution service or claim those results
-until the corresponding code has actually run there. This repository is public,
+GitHub Actions has now provided an x86-64 Ubuntu hosted runner for compiler,
+test, and short placement-smoke validation. It exposed only one NUMA node and
+no isolated CPUs; it is not a NUMA or kernel-bypass environment. CloudLab is
+still the strongest candidate for multi-node NUMA and DPDK work if an eligible
+project grants access. Do not claim those environments were tested until code
+has actually run on suitable hardware. This repository is public,
 so making its source available to a runner is acceptable; still keep credentials,
 private data, and unrelated private code out of runner jobs.
 
