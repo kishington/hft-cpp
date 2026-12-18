@@ -17,6 +17,11 @@ timing boundaries.
 - Queue benchmark: 3 trials, 100,000 messages per producer per trial, 256-byte
   payload, capacity 4096, 1P/1C and 2P/2C; threads were not pinned. Results
   and latency distributions are in the message queue README.
+- Placement suite run: GCC 14.2 Release, 100,000 messages, comparing unpinned
+  and pinned modes. Sysfs reports capacity 322/max 2.05 GHz for CPUs 0-3 and
+  capacity 1024/max 2.75 GHz for CPUs 4-7. The suite selected CPUs 4-7 for
+  affinity. It found no CPUs in the kernel isolated CPU list, so isolated runs
+  were skipped.
 - `numactl`, `perf`, and `qemu-x86_64` were not found on the current command
   path. The process runs in PRoot; reported CPU topology and kernel details may
   not expose all physical-device and scheduler behavior.
@@ -24,8 +29,103 @@ timing boundaries.
 This environment validates compilation, functional behavior, and undefined
 behavior checks on GCC/AArch64. It is not a representative bare-metal HFT
 benchmark environment. There is no x86 host, NUMA host, or kernel-bypass-capable
-network interface attached to this session, and no remote execution service is
-available here. Consequently, no results are claimed for those environments.
+network interface attached to this session, and no authenticated remote
+execution service is connected. Consequently, no results are claimed for those
+environments.
+
+### Mobile placement comparison
+
+`python3 scripts/benchmark_suite.py --build-dir /tmp/hft-cpp-build-termux
+--messages 100000` ran an unpinned baseline and affinity mode. The values below
+are from one instrumented session and should not be treated as stable hardware
+claims:
+
+| Workload | Unpinned throughput | Pinned throughput | Unpinned latency p99 / p99.9 | Pinned latency p99 / p99.9 |
+|---|---:|---:|---:|---:|
+| SPSC ring, 1P/1C | 2.50 M msg/s | 2.49 M msg/s | 1,844 / 1,872 µs | 829 / 830 µs |
+| Message queue, 1P/1C | 1.01 M msg/s | 1.02 M msg/s | 1,236 / 1,760 µs | 1.17 / 19.9 µs |
+| Message queue, 2P/2C | 1.68 M msg/s | 1.63 M msg/s | 102 / 524 µs | 72.9 / 181 µs |
+
+Affinity selected the four high-capacity CPUs. Throughput changed little, while
+some tail percentiles improved substantially; the 2P/2C queue throughput was
+about 3% lower. This run is too short and the environment too constrained to
+attribute the differences to affinity alone. Scheduler activity, CPU frequency,
+thermal state, and instrumentation remain uncontrolled. Earlier automatic
+selection chose CPUs 0-3, the lower-capacity cluster, and reduced queue
+throughput materially; this motivated ranking CPUs by the Linux `cpu_capacity`
+sysfs value where available.
+
+The suite now runs baseline and affinity modes by default and attempts an
+isolated-CPU mode. On this phone, the isolated mode was skipped because the
+kernel reports zero isolated CPUs. Thread affinity is supported, but this
+process cannot reserve cores or reconfigure IRQ routing. Exclusive isolation
+requires an appropriately configured host and privileges; it is not emulated by
+pinning.
+
+## External services researched (2026-12)
+
+These are candidate environments, not environments used for the results above.
+Availability, eligibility, and terms should be checked again before use.
+
+### GitHub-hosted Actions: practical x86 build and test runner
+
+The repository is public. GitHub documents standard public-repository runners
+as free and unlimited, including a four-vCPU, 16-GB Linux x64 VM for
+`ubuntu-24.04`/`ubuntu-latest`. The repository now contains
+`.github/workflows/native-cxx.yml` to run GCC and Clang builds and tests there.
+The runner is a fresh VM, and GitHub does not promise stable CPU
+model, topology, frequency policy, or exclusive scheduling. Use it for
+portability and correctness checks; treat benchmark numbers as noisy cloud-VM
+measurements, not bare-metal latency evidence. See the [GitHub-hosted runner
+specifications](https://docs.github.com/en/actions/reference/runners/github-hosted-runners?productId=actions&versionId=free-pro-team%40latest).
+
+This session could not start the workflow because GitHub rejected the
+repository push for lack of HTTPS credentials. The workflow configuration is
+present locally, but no x86 Actions result has been collected yet.
+
+### CloudLab: candidate for bare-metal NUMA and DPDK
+
+CloudLab provides bare-metal systems and networking suitable for controlled
+systems research. Access requires an account and membership in an approved
+project; it is a research testbed, not instant anonymous compute. Some
+published CloudLab DPDK experiments specify Mellanox or high-performance Intel
+NICs and separate experimental networks. If access becomes available, inspect
+the specific node inventory for multiple NUMA nodes and suitable NICs before
+booking, then compare kernel networking and DPDK on isolated experimental
+links. See the [CloudLab manual](https://docs.cloudlab.us/cloudlab-manual.html)
+and an [example CloudLab DPDK setup](https://github.com/MMw-Unibo/INSANE).
+
+### Chameleon and CNCF Community Infrastructure Lab: conditional fit
+
+Chameleon offers free bare-metal research allocations with root and kernel
+control, but usage is project-based and intended for open research. Its current
+eligibility policy emphasizes research-community users and public research
+outputs, so it is not an assured personal HFT lab allocation. See [account and
+project requirements](https://chameleoncloud.readthedocs.io/en/stable/getting-started/)
+and [eligibility](https://www.chameleoncloud.org/learn/frequently-asked-questions/).
+
+CNCF's Community Infrastructure Lab advertises free x86/ARM bare metal, but
+requires fully open-source code, cloud-native testing, and a later experience
+blog post; priority goes to CNCF projects and member-company developers. This
+systems laboratory is not currently a clear match for those usage criteria.
+See the [CNCF CIL criteria](https://www.cncf.io/community-infrastructure-lab/).
+
+The DPDK Community Lab is primarily infrastructure for automated DPDK project
+patch testing, with access to independent lab testing described as a DPDK Gold
+member benefit. It is not a general-purpose free shell on which to run this
+repository's arbitrary benchmark. See [DPDK lab scope](https://core.dpdk.org/lab/)
+and [membership access](https://www.dpdk.org/about/join/).
+
+### Current access outcome
+
+No suitable third-party session is authenticated or available to this coding
+session. GitHub Actions is the most practical route for x86 compile/test once
+the workflow change reaches GitHub and execution can be triggered. CloudLab is the strongest research route
+for multi-node NUMA and DPDK work if an eligible project grants access. Do not
+upload source to an unrelated public execution service or claim those results
+until the corresponding code has actually run there. This repository is public,
+so making its source available to a runner is acceptable; still keep credentials,
+private data, and unrelated private code out of runner jobs.
 
 ## Running on additional target environments
 
@@ -61,6 +161,7 @@ change host network ownership or bind a device as part of ordinary repository
 validation. Compare packet rate and latency against a documented kernel-network
 baseline with the same packet workload.
 
-Remote runners, when made available, must be explicitly connected to the task
-and their access controls reviewed. Do not upload private source to a public
-service merely to obtain a benchmark number.
+The repository is public, and its source may be used on public runners. Keep
+credentials and unrelated private data out of workflows. Results still need an
+exact environment record and must not be presented as bare-metal performance
+when collected on a shared hosted VM.

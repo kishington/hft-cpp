@@ -9,12 +9,14 @@ test: build
 
 bench: build
 	./$(BUILD_DIR)/projects/1-cache-optimized-orderbook/bench_orderbook
-	./$(BUILD_DIR)/projects/2-waitfree-ringbuffer/bench_ringbuffer
-	./$(BUILD_DIR)/projects/3-lockfree-message-queue/bench_queue
+	python3 scripts/benchmark_suite.py --build-dir $(BUILD_DIR)
 	./$(BUILD_DIR)/projects/6-cache-optimization/bench_cache
 	./$(BUILD_DIR)/projects/7-branch-prediction/bench_branch
+
+bench-native: build
+	python3 scripts/benchmark_suite.py --build-dir $(BUILD_DIR)
 
 clean:
 	cmake -E rm -rf $(BUILD_DIR)
 
-.PHONY: build test bench clean
+.PHONY: build test bench bench-native clean

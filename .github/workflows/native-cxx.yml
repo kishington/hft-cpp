@@ -1,0 +1,29 @@
+name: Native C++ build and tests
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-test:
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        compiler: [g++, clang++]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure C++20 project
+        env:
+          CXX: ${{ matrix.compiler }}
+        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+      - name: Build all default projects
+        run: cmake --build build --parallel 2
+      - name: Run test suite
+        run: ctest --test-dir build --output-on-failure
+      - name: Run available placement benchmark modes
+        run: python3 scripts/benchmark_suite.py --messages 50000

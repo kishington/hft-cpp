@@ -36,6 +36,7 @@ for the current host CPU, configure with
     ./build/projects/3-lockfree-message-queue/bench_queue
     ./build/projects/6-cache-optimization/bench_cache
     ./build/projects/7-branch-prediction/bench_branch
+    python3 scripts/benchmark_suite.py
 
 Benchmark results depend on compiler, target CPU, operating system, scheduling,
 and instrumentation. Treat sample output as host measurements, not portable
@@ -43,10 +44,14 @@ performance claims. See each project README for its methodology and
 limitations.
 
 The current mobile/PRoot environment cannot establish x86, NUMA, or kernel
-bypass performance. The tested environment and available tooling are recorded
-in [benchmark environment notes](docs/benchmark-environments.md). When a real
-target runner is available, add its exact environment and run results there;
-do not infer results from this mobile host.
+bypass performance. The tested environment, external runner options, and
+available tooling are recorded in [benchmark environment notes](docs/benchmark-environments.md).
+Thread affinity can be requested for the ring and queue microbenchmarks with
+`HFT_BENCH_CPUS`; it is not CPU isolation and remains opt-in so mobile runs keep
+working with restricted CPU masks when a benchmark is run directly. The
+benchmark suite runs the unpinned baseline plus every supported pinned and
+kernel-isolated mode by default, reporting unavailable modes. Use
+`--modes baseline,pinned` to explicitly omit the isolation attempt.
 
 ## Deferred work
 

@@ -1,4 +1,5 @@
 #include "ringbuffer.hpp"
+#include "../common/benchmark_affinity.hpp"
 
 #include <algorithm>
 #include <atomic>
@@ -61,14 +62,17 @@ void print_system_information() {
 #endif
 }
 
-void run_spsc_benchmark(std::uint64_t iterations) {
+void run_spsc_benchmark(std::uint64_t iterations,
+                        const std::vector<int>& pinned_cpus) {
   BoundedRingBuffer<Message, 4096> queue;
   std::vector<std::uint64_t> latency_samples;
   latency_samples.reserve(static_cast<std::size_t>(iterations));
   std::atomic<bool> start{false};
   std::atomic<bool> sequence_error{false};
+  std::vector<int> affinity_errors(2, 0);
 
   std::thread producer([&] {
+    affinity_errors[0] = hft_bench::pin_current_thread(pinned_cpus, 0);
     while (!start.load(std::memory_order_acquire)) {
       std::this_thread::yield();
     }
@@ -81,6 +85,7 @@ void run_spsc_benchmark(std::uint64_t iterations) {
   });
 
   std::thread consumer([&] {
+    affinity_errors[1] = hft_bench::pin_current_thread(pinned_cpus, 1);
     while (!start.load(std::memory_order_acquire)) {
       std::this_thread::yield();
     }
@@ -100,6 +105,7 @@ void run_spsc_benchmark(std::uint64_t iterations) {
   start.store(true, std::memory_order_release);
   producer.join();
   consumer.join();
+  hft_bench::require_affinity_success(affinity_errors, pinned_cpus);
   const auto elapsed = std::chrono::duration<double>(Clock::now() - begin);
   std::sort(latency_samples.begin(), latency_samples.end());
 
@@ -141,9 +147,11 @@ int main(int argc, char** argv) {
   }
 
   try {
+    const auto pinned_cpus = hft_bench::requested_cpus(2);
     print_system_information();
     std::cout << "SPSC bounded ring buffer benchmark\n";
-    run_spsc_benchmark(iterations);
+    hft_bench::print_affinity(pinned_cpus, 2);
+    run_spsc_benchmark(iterations, pinned_cpus);
   } catch (const std::exception& error) {
     std::cerr << "Benchmark failed: " << error.what() << '\n';
     return EXIT_FAILURE;

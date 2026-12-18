@@ -74,3 +74,10 @@ handoff, per-slot sequence numbers, counter wraparound, power-of-two versus arbi
 capacity indexing, false sharing,
 wait-free versus lock-free progress, and what would be needed to validate
 latency on production hardware.
+
+Thread placement is unpinned by default. On Linux, optionally run
+`HFT_BENCH_CPUS=4,5 ./build/projects/2-waitfree-ringbuffer/bench_ringbuffer`
+to request producer/consumer affinity. The mapping is printed, and a rejected
+request is reported as an error. Affinity does not reserve CPUs or isolate
+interrupts. On mobile/PRoot, available CPU IDs depend on the process affinity
+mask; keep the unpinned run as the portable baseline.

@@ -1,4 +1,5 @@
 #include "queue.hpp"
+#include "../common/benchmark_affinity.hpp"
 
 #include <algorithm>
 #include <array>
@@ -98,7 +99,8 @@ struct TrialResult {
 };
 
 TrialResult run_trial(std::size_t producer_count, std::size_t consumer_count,
-                      std::size_t messages_per_producer) {
+                      std::size_t messages_per_producer,
+                      const std::vector<int>& pinned_cpus) {
   Queue queue;
   const std::size_t message_count = producer_count * messages_per_producer;
   std::atomic<bool> start{false};
@@ -115,9 +117,12 @@ TrialResult run_trial(std::size_t producer_count, std::size_t consumer_count,
 
   std::vector<std::thread> threads;
   threads.reserve(producer_count + consumer_count);
+  std::vector<int> affinity_errors(producer_count + consumer_count, 0);
 
   for (std::size_t producer = 0; producer < producer_count; ++producer) {
     threads.emplace_back([&, producer] {
+      affinity_errors[producer] =
+          hft_bench::pin_current_thread(pinned_cpus, producer);
       std::array<std::uint8_t, payload_size> payload{};
       payload.fill(static_cast<std::uint8_t>(producer + 1));
       while (!start.load(std::memory_order_acquire)) {
@@ -139,6 +144,9 @@ TrialResult run_trial(std::size_t producer_count, std::size_t consumer_count,
 
   for (std::size_t consumer = 0; consumer < consumer_count; ++consumer) {
     threads.emplace_back([&, consumer] {
+      const auto worker_index = producer_count + consumer;
+      affinity_errors[worker_index] =
+          hft_bench::pin_current_thread(pinned_cpus, worker_index);
       std::array<std::uint8_t, payload_size> payload{};
       auto& samples = consumer_samples[consumer];
       while (!start.load(std::memory_order_acquire)) {
@@ -169,6 +177,7 @@ TrialResult run_trial(std::size_t producer_count, std::size_t consumer_count,
   for (auto& thread : threads) {
     thread.join();
   }
+  hft_bench::require_affinity_success(affinity_errors, pinned_cpus);
   const auto elapsed = std::chrono::duration<double>(Clock::now() - begin);
   if (bad_message.load(std::memory_order_relaxed) ||
       consumed.load(std::memory_order_relaxed) != message_count) {
@@ -185,14 +194,16 @@ TrialResult run_trial(std::size_t producer_count, std::size_t consumer_count,
 
 void run_configuration(const char* name, std::size_t producer_count,
                        std::size_t consumer_count,
-                       std::size_t messages_per_producer) {
+                       std::size_t messages_per_producer,
+                       const std::vector<int>& pinned_cpus) {
   std::vector<double> throughputs;
   std::vector<std::uint64_t> enqueue_samples;
   std::vector<std::uint64_t> consumer_samples;
 
   for (std::size_t trial = 0; trial < trial_count; ++trial) {
     TrialResult result =
-        run_trial(producer_count, consumer_count, messages_per_producer);
+        run_trial(producer_count, consumer_count, messages_per_producer,
+                  pinned_cpus);
     throughputs.push_back(result.throughput_messages_per_second);
     enqueue_samples.insert(enqueue_samples.end(),
                            result.enqueue_latency_ns.begin(),
@@ -242,12 +253,14 @@ std::size_t parse_messages_per_producer(int argc, char** argv) {
 int main(int argc, char** argv) {
   try {
     const auto messages_per_producer = parse_messages_per_producer(argc, argv);
+    const auto pinned_cpus = hft_bench::requested_cpus(4);
     print_system_information();
     std::cout << "Payload: " << payload_size << " bytes; queue capacity: "
               << queue_capacity << "; trials: " << trial_count
-              << "; threads are not pinned\n";
-    run_configuration("1P/1C", 1, 1, messages_per_producer);
-    run_configuration("2P/2C", 2, 2, messages_per_producer);
+              << "\n";
+    hft_bench::print_affinity(pinned_cpus, 4);
+    run_configuration("1P/1C", 1, 1, messages_per_producer, pinned_cpus);
+    run_configuration("2P/2C", 2, 2, messages_per_producer, pinned_cpus);
   } catch (const std::exception& error) {
     std::cerr << "Benchmark failed: " << error.what() << '\n';
     return EXIT_FAILURE;

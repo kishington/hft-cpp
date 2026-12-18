@@ -64,6 +64,24 @@ Threads are not pinned, CPU frequency is not controlled, and hardware counters
 are not collected. Results describe this instrumented harness on the current
 host.
 
+Run `python3 scripts/benchmark_suite.py` after building to execute the
+unpinned baseline, pinned-affinity variant, and isolated-CPU variant when the
+kernel exposes eligible isolated CPUs. Missing isolation support is reported
+as a skip. `--modes baseline,pinned` explicitly omits the isolation attempt.
+
+By default, the benchmark leaves worker placement to the OS scheduler. On
+Linux, optional affinity can be requested with `HFT_BENCH_CPUS`, for example:
+
+    HFT_BENCH_CPUS=4,5,6,7 ./build/projects/3-lockfree-message-queue/bench_queue
+
+The queue benchmark maps producer workers first, then consumers; it needs four
+distinct CPU IDs because it runs up to four workers. The process reports the
+requested mapping and fails if the OS refuses it. On Android/PRoot, only CPUs in
+the process's allowed affinity mask can be selected. Affinity pins threads but
+does not reserve CPUs, move interrupts, or provide exclusive isolation. Choose
+CPU IDs based on the actual device topology; heterogeneous mobile cores can
+make arbitrary pinning slower.
+
 ## Industry context and interpretation
 
 ### Recorded host run
