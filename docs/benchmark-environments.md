@@ -62,6 +62,17 @@ process cannot reserve cores or reconfigure IRQ routing. Exclusive isolation
 requires an appropriately configured host and privileges; it is not emulated by
 pinning.
 
+### Cross-architecture build lesson
+
+The first GitHub Actions run failed in both GCC and Clang while compiling the
+x86-only latency-timer benchmark: it used `std::atomic` without including
+`<atomic>`. The mobile AArch64 build did not compile that project because the
+timer uses x86-specific instructions, so local success did not cover the x86
+source path. Adding the direct standard-library include addresses the observed
+compile failure. The workflow must pass on both compilers before treating the
+fix as validated there; this is a concrete reason to retain architecture
+specific CI even when most development runs happen on the phone.
+
 ## External services researched (2026-12)
 
 These are candidate environments, not environments used for the results above.
