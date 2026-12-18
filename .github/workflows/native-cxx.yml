@@ -47,3 +47,32 @@ jobs:
         run: cmake -S . -B build-dpdk -DCMAKE_BUILD_TYPE=Release -DHFT_CPP_BUILD_DPDK_FEED_HANDLER=ON
       - name: Compile optional DPDK target
         run: cmake --build build-dpdk --target dpdk_feed_handler --parallel 2
+
+  sanitizers:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+      - name: Configure ASan + UBSan build
+        env:
+          CXX: g++
+        run: >
+          cmake -S . -B build-asan-ubsan
+          -DCMAKE_BUILD_TYPE=Debug
+          -DCMAKE_CXX_FLAGS="-O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer"
+      - name: Build default targets (ASan + UBSan)
+        run: cmake --build build-asan-ubsan --parallel 2
+      - name: Run default tests under ASan + UBSan
+        env:
+          UBSAN_OPTIONS: print_stacktrace=1:halt_on_error=1
+        run: ctest --test-dir build-asan-ubsan --output-on-failure
+      - name: Configure TSan build
+        env:
+          CXX: g++
+        run: >
+          cmake -S . -B build-tsan
+          -DCMAKE_BUILD_TYPE=Debug
+          -DCMAKE_CXX_FLAGS="-O1 -g -fsanitize=thread -fno-omit-frame-pointer"
+      - name: Build concurrency tests (TSan)
+        run: cmake --build build-tsan --target test_ringbuffer test_queue test_feed_handler --parallel 2
+      - name: Run concurrency tests under TSan
+        run: ctest --test-dir build-tsan -R "^(ringbuffer_tests|queue_tests|feed_handler_tests)$" --output-on-failure
