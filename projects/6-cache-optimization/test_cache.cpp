@@ -30,6 +30,18 @@ void test_sequential_access() {
   std::cout << "✓ Sequential access test passed\n";
 }
 
+void test_random_access() {
+  CacheAlignedArray<int> arr(64);
+  for (size_t i = 0; i < arr.get_size(); i++) {
+    arr[i] = static_cast<int>(i);
+  }
+
+  RandomAccessor<int> accessor(arr.get_size(), 1234);
+  accessor.access_pattern(arr.data_ptr(), arr.get_size());
+  assert(arr[0] == 0 && arr[63] == 63);
+  std::cout << "✓ Seeded random access test passed\n";
+}
+
 void test_strided_access() {
   CacheAlignedArray<int> arr(10000);
   for (size_t i = 0; i < arr.get_size(); i++) {
@@ -57,6 +69,7 @@ void test_prefetch() {
 int main() {
   test_cache_alignment();
   test_sequential_access();
+  test_random_access();
   test_strided_access();
   test_prefetch();
   std::cout << "\nAll cache tests passed!\n";
