@@ -1,7 +1,16 @@
 #include "timer.hpp"
-#include <cassert>
+#include <cstdlib>
 #include <iostream>
 #include <cstdio>
+
+namespace {
+void check(bool condition, const char* message) {
+  if (!condition) {
+    std::cerr << "Check failed: " << message << "\n";
+    std::exit(1);
+  }
+}
+}  // namespace
 
 void test_timer_basic() {
   LatencyTimer timer;
@@ -13,8 +22,8 @@ void test_timer_basic() {
   timer.stop();
 
   uint64_t latency_ns = timer.latency_ns();
-  assert(latency_ns > 0);
-  assert(latency_ns < 100000);  // Should be < 100us
+  check(latency_ns > 0, "latency_ns must be positive");
+  check(latency_ns < 100000, "latency_ns must be < 100us");
 
   printf("Simple loop latency: %lu ns (%lu cycles)\n", latency_ns,
          timer.latency_cycles());
@@ -35,7 +44,7 @@ void test_timer_precision() {
 
   uint64_t p99 = stats.get_p99();
   printf("NOP operation p99: %lu ns\n", p99);
-  assert(p99 < 1000);  // Single NOP should be < 1us even at p99
+  check(p99 < 1000, "p99 must be < 1us");
 
   std::cout << "✓ Timer precision test passed\n";
 }
@@ -49,7 +58,7 @@ void test_timer_calibration() {
   printf("  Frequency: %.2f GHz\n", freq_ghz);
   printf("  NS/cycle: %.4f\n", ns_per_cycle);
 
-  assert(freq_ghz > 1.0 && freq_ghz < 10.0);  // Reasonable range
+  check(freq_ghz > 1.0 && freq_ghz < 10.0, "TSC frequency must be in (1.0, 10.0) GHz");
 
   std::cout << "✓ Timer calibration test passed\n";
 }

@@ -2,6 +2,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <type_traits>
 #include <vector>
 
 // Shared contract for the TICK_TO_TRADE system.
@@ -112,5 +113,12 @@ struct OrderRecord {
   std::uint64_t created_ns{};
   std::uint64_t updated_ns{};
 };
+
+static_assert(std::is_standard_layout_v<MarketDataMessage>);
+static_assert(std::is_standard_layout_v<MarketDataEvent>);
+static_assert(std::is_standard_layout_v<OrderEvent>);
+static_assert(std::is_standard_layout_v<ExecutionRecord>);
+static_assert(std::is_standard_layout_v<Position>);
+static_assert(std::is_standard_layout_v<OrderRecord>);
 
 }  // namespace hft::t2t

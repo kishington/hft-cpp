@@ -73,3 +73,34 @@ reported an address-space initialization CHECK before the test ran. This is an
 environment limitation, not evidence of a source defect. UndefinedBehaviorSanitizer
 ran successfully for the feed-handler test. Recheck AddressSanitizer on a
 supported x86-64 Linux runner.
+
+## Runtime checks in timer and cache tests
+
+- **Symptom:** `projects/5-latency-timer/test_timer.cpp` and
+  `projects/6-cache-optimization/test_cache.cpp` relied on
+  `assert(...)` for their invariant checks.
+- **Root cause:** `assert` is compiled out under `Release`
+  (`-DNDEBUG`), so those checks would not fail the test in release
+  builds.
+- **Evidence:** A repo-wide grep found `assert(` only in those two
+  files; `EVOLUTION_PLAN.md` listed this as a current gap.
+- **Correction:** Replaced the `assert` calls with a local
+  `check(bool, const char*)` helper (print to `std::cerr`, then
+  `std::exit(1)`), matching the pattern already used in
+  `projects/7-branch-prediction/test_branch.cpp`. Additionally, the
+  shared tick-to-trade contract structs
+  (`MarketDataMessage`, `MarketDataEvent`, `OrderEvent`,
+  `ExecutionRecord`, `Position`, `OrderRecord`) now carry
+  `static_assert(std::is_standard_layout_v<...>)` in
+  `include/hft/tick2trade/types.hpp`, so their layout claims are
+  enforced by the compiler.
+- **Trade-off:** The `check` helper adds a branch and a failure path,
+  but it never fires on passing inputs; the message strings are
+  compile-time constants.
+- **Validation:** Full build plus ctest (8/8) passed; `test_cache`
+  ran green; `test_timer.cpp` was syntax-checked with
+  `g++ -std=c++20 -fsyntax-only` (project 5 is skipped in this
+  environment because `CMAKE_SYSTEM_PROCESSOR` is not x86_64).
+- **Follow-up questions:** Should the remaining test files adopt the
+  same `check()` pattern? Is `is_standard_layout_v` the right guard
+  for the t2t contract structs?

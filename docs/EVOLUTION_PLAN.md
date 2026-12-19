@@ -31,7 +31,6 @@ Supporting modules (`3-lockfree-message-queue`, `4-numa-optimization`, `5-latenc
 - **Independent default targets, no connected replay:** Default targets (`1, 2, 3, 6, 7, 8` on non-x86; `5-latency-timer` is x86-only and `4-numa-optimization` is disabled by default in `CMakeLists.txt`) build and test separately. Nothing feeds `8-feed-handler` output into `1-cache-optimized-orderbook` yet.
 - **Order-book hot-path allocations and price scan:** `1-cache-optimized-orderbook` uses `std::unordered_map` for ID lookup (allocates hash nodes on insert), returns dynamically allocated `std::vector` trade logs on match, and scans `O(number of levels)` for best bid/ask.
 - **Project 4 (`4-numa-optimization`):** Opt-in (`HFT_CPP_BUILD_NUMA_EXPERIMENT=ON`) and covered by the `numa-check` CI job; local validation still requires `libnuma`.
-- **Release `NDEBUG` test assertions in projects 5 and 6:** `test_timer.cpp` and `test_cache.cpp` rely on `assert(...)`. Under `Release` (`-DNDEBUG`), those checks compile away. Convert them to runtime checks (`projects/7-branch-prediction/test_branch.cpp` already uses runtime checks).
 - **Sanitizer CI coverage:** `.github/workflows/native-cxx.yml` has ASan + UBSan and TSan jobs (concurrency tests: ring buffer, message queue, feed handler loopback). ASan still cannot initialize in Android PRoot, so ASan validation is x86-runner-only.
 - **Unprofiled loopback trials:** `bench_feed_handler` loopback runs need alternating poll-first vs. direct-first trials with `perf`/`strace` on an x86-64 host.
 
@@ -41,7 +40,7 @@ Supporting modules (`3-lockfree-message-queue`, `4-numa-optimization`, `5-latenc
 
 Completed:
 - x86-64 sanitizer matrix in `.github/workflows/native-cxx.yml`: ASan + UBSan across the default non-DPDK build/test targets, TSan on concurrency tests (`2-waitfree-ringbuffer`, `3-lockfree-message-queue`, and `8-feed-handler` loopback tests).
-- `projects/7-branch-prediction/test_branch.cpp` enforces runtime checks in `Release` builds (it uses `check()` with `std::exit`, not `assert(...)`).
+- `projects/7-branch-prediction/test_branch.cpp` enforces runtime checks in `Release` builds (it uses `check()` with `std::exit`, not `assert(...)`); `projects/5-latency-timer/test_timer.cpp` and `projects/6-cache-optimization/test_cache.cpp` were converted the same way.
 - `4-numa-optimization` stays in scope, opt-in via `HFT_CPP_BUILD_NUMA_EXPERIMENT=ON`, covered by the `numa-check` CI job.
 
 ### Phase 2: Measure and trim order-book hot-path overhead
