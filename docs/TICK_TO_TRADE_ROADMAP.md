@@ -77,6 +77,10 @@ Design decisions:
   and sequence classification (missing, duplicate, out-of-order)
   via the reused sequence tracker. Unit tests:
   `tick_market_data_tests`, `tick_types_tests`.
+- Learning goals and curriculum alignment audit
+  (`docs/LEARNING_GOALS_ALIGNMENT.md`): alignment of the repository
+  with HFT University, GetCracked.io, and the Low Latency System
+  requirements, plus current gaps and status.
 
 ### Outstanding
 
