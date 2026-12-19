@@ -27,9 +27,6 @@ std::vector<int> process_allowed_cpus() {
       }
     }
   }
-  if (cpus.empty()) {
-    cpus.push_back(0);
-  }
   return cpus;
 }
 
@@ -94,6 +91,15 @@ void test_numa_allocation() {
   node0[0] = 42;
   check(single.at_local(0) == 42, "at_local must read written value");
 
+  bool threw_bad_local_idx = false;
+  try {
+    (void)single.at_local(1024);
+  } catch (const std::out_of_range&) {
+    threw_bad_local_idx = true;
+  }
+  check(threw_bad_local_idx,
+        "out-of-range local index must throw out_of_range");
+
   bool threw_bad_node = false;
   try {
     (void)single.get_node_buffer(1);
@@ -127,16 +133,24 @@ void test_numa_allocation() {
 
 void test_thread_affinity() {
   const std::vector<int> cpus = process_allowed_cpus();
+  if (cpus.empty()) {
+    std::cout << "Thread affinity check skipped (allowed CPU mask unavailable)\n";
+    return;
+  }
+
   std::vector<std::thread> threads;
   std::vector<int> thread_nodes(4, -1);
+  std::vector<int> observed_cpus(4, -1);
   std::vector<int> pin_results(4, 0);
 
   for (int i = 0; i < 4; ++i) {
     const int cpu_id = cpus[static_cast<std::size_t>(i) % cpus.size()];
-    threads.emplace_back([i, cpu_id, &thread_nodes, &pin_results]() {
+    threads.emplace_back([i, cpu_id, &thread_nodes, &observed_cpus,
+                          &pin_results]() {
       if (NUMAOptimizer::set_current_thread_affinity(cpu_id)) {
         pin_results[static_cast<std::size_t>(i)] = 1;
       }
+      observed_cpus[static_cast<std::size_t>(i)] = sched_getcpu();
       thread_nodes[static_cast<std::size_t>(i)] = NUMAOptimizer::get_numa_node();
       std::this_thread::sleep_for(std::chrono::milliseconds(5));
     });
@@ -155,8 +169,14 @@ void test_thread_affinity() {
   }
   std::cout << "\n";
 
-  for (int ok : pin_results) {
-    check(ok == 1, "set_current_thread_affinity failed for a configured CPU");
+  for (std::size_t i = 0; i < pin_results.size(); ++i) {
+    check(pin_results[i] == 1,
+          "set_current_thread_affinity failed for an allowed CPU");
+    const int expected_cpu = cpus[i % cpus.size()];
+    if (observed_cpus[i] >= 0) {
+      check(observed_cpus[i] == expected_cpu,
+            "pinned worker ran on unexpected CPU");
+    }
   }
   std::cout << "✓ Thread affinity test passed\n";
 }

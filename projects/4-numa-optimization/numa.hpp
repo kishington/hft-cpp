@@ -5,7 +5,6 @@
 #include <limits>
 #include <memory>
 #include <numa.h>
-#include <pthread.h>
 #include <sched.h>
 #include <stdexcept>
 #include <thread>
@@ -41,23 +40,22 @@ public:
     return numa_node_of_cpu(cpu);
   }
 
-  static bool set_thread_affinity(std::thread::native_handle_type handle,
-                                  int cpu_id) noexcept {
+  static bool set_thread_affinity(int cpu_id) noexcept {
     if (cpu_id < 0 || cpu_id >= CPU_SETSIZE) {
       return false;
     }
     cpu_set_t cpuset;
     CPU_ZERO(&cpuset);
     CPU_SET(cpu_id, &cpuset);
-    return pthread_setaffinity_np(handle, sizeof(cpu_set_t), &cpuset) == 0;
+    return sched_setaffinity(0, sizeof(cpu_set_t), &cpuset) == 0;
   }
 
   static bool set_current_thread_affinity(int cpu_id) noexcept {
-    return set_thread_affinity(pthread_self(), cpu_id);
+    return set_thread_affinity(cpu_id);
   }
 
   static int first_cpu_on_node(int numa_node) noexcept {
-    if (!is_available() || numa_node < 0) {
+    if (!is_available() || numa_node < 0 || numa_node >= configured_nodes()) {
       return -1;
     }
     struct bitmask* cpumask = numa_allocate_cpumask();
@@ -66,10 +64,10 @@ public:
     }
     int found = -1;
     if (numa_node_to_cpus(numa_node, cpumask) == 0) {
-      const int total_cpus = configured_cpus();
-      for (int cpu = 0; cpu < total_cpus; ++cpu) {
+      const unsigned long bit_limit = cpumask->size;
+      for (unsigned long cpu = 0; cpu < bit_limit; ++cpu) {
         if (numa_bitmask_isbitset(cpumask, static_cast<unsigned int>(cpu))) {
-          found = cpu;
+          found = static_cast<int>(cpu);
           break;
         }
       }
@@ -79,7 +77,8 @@ public:
   }
 
   static void* allocate_local(std::size_t bytes, int numa_node) noexcept {
-    if (!is_available() || bytes == 0 || numa_node < 0) {
+    if (!is_available() || bytes == 0 || numa_node < 0 ||
+        numa_node >= configured_nodes()) {
       return nullptr;
     }
     return numa_alloc_onnode(bytes, numa_node);
@@ -95,8 +94,9 @@ public:
 template <typename T>
 class NUMAArray {
   static_assert(std::is_default_constructible_v<T> &&
-                    std::is_destructible_v<T>,
-                "NUMAArray element type must be default constructible and destructible");
+                    std::is_nothrow_destructible_v<T>,
+                "NUMAArray element type must be default constructible and "
+                "nothrow destructible");
 
 private:
   struct NodeRegion {
@@ -115,6 +115,8 @@ private:
       }
       ptr = static_cast<T*>(raw);
       try {
+        // std::uninitialized_value_construct_n destroys constructed elements
+        // itself if an element constructor throws before returning.
         std::uninitialized_value_construct_n(ptr, count);
         constructed = count;
       } catch (...) {
@@ -184,7 +186,7 @@ public:
     }
 
     const std::size_t node_count = static_cast<std::size_t>(target_nodes);
-    const std::size_t per_node = (size + node_count - 1) / node_count;
+    const std::size_t per_node = (size - 1) / node_count + 1;
     regions_.reserve(node_count);
     for (int node = 0; node < target_nodes; ++node) {
       regions_.emplace_back(per_node, node);
@@ -219,7 +221,16 @@ public:
 
   std::size_t size() const noexcept { return total_size_; }
 
-  T& at_local(std::size_t idx) {
+  T& at(int node, std::size_t local_idx) {
+    validate_node(node);
+    NodeRegion& region = regions_[static_cast<std::size_t>(node)];
+    if (local_idx >= region.count) {
+      throw std::out_of_range("NUMA region index out of range");
+    }
+    return region.ptr[local_idx];
+  }
+
+  T& at_local(std::size_t local_idx) {
     if (regions_.empty()) {
       throw std::out_of_range("NUMAArray has no allocated regions");
     }
@@ -227,7 +238,6 @@ public:
     if (node < 0 || static_cast<std::size_t>(node) >= regions_.size()) {
       node = 0;
     }
-    NodeRegion& region = regions_[static_cast<std::size_t>(node)];
-    return region.ptr[idx % region.count];
+    return at(node, local_idx);
   }
 };

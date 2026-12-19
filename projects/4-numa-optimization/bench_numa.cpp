@@ -79,38 +79,66 @@ void benchmark_local_vs_remote() {
 
     NUMAArray<uint64_t> arr(100000, num_nodes);
     LatencyRecorder local_latency, remote_latency;
+    bool local_pinned = false;
+    bool remote_pinned = false;
+    int local_node = -1;
+    int remote_node = -1;
 
-    std::thread local_thread([&]() {
-      NUMAOptimizer::set_current_thread_affinity(cpu0);
-      uint64_t* local_buf = arr.get_node_buffer(0);
-      const std::size_t len = arr.get_node_size(0);
+    // Run sequentially so the two readers do not contend on node 0 memory.
+    {
+      std::thread local_thread([&]() {
+        local_pinned = NUMAOptimizer::set_current_thread_affinity(cpu0);
+        local_node = NUMAOptimizer::get_numa_node();
+        if (!local_pinned || local_node != 0) {
+          return;
+        }
+        const uint64_t* local_buf = arr.get_node_buffer(0);
+        const std::size_t len = arr.get_node_size(0);
 
-      for (std::size_t i = 0; i < 50000; ++i) {
-        const uint64_t start = get_time_ns();
-        volatile uint64_t val = local_buf[i % len];
-        const uint64_t end = get_time_ns();
-        local_latency.record(end - start);
-        (void)val;
-      }
-    });
+        for (std::size_t i = 0; i < 50000; ++i) {
+          const uint64_t start = get_time_ns();
+          volatile uint64_t val = local_buf[i % len];
+          const uint64_t end = get_time_ns();
+          local_latency.record(end - start);
+          (void)val;
+        }
+      });
+      local_thread.join();
+    }
 
-    std::thread remote_thread([&]() {
-      NUMAOptimizer::set_current_thread_affinity(cpu1);
-      uint64_t* remote_buf = arr.get_node_buffer(0);
-      const std::size_t len = arr.get_node_size(0);
+    if (!local_pinned || local_node != 0) {
+      std::cout << "Benchmark skipped: could not pin local worker to node 0\n";
+      return;
+    }
 
-      for (std::size_t i = 0; i < 50000; ++i) {
-        const uint64_t start = get_time_ns();
-        volatile uint64_t val = remote_buf[i % len];
-        const uint64_t end = get_time_ns();
-        remote_latency.record(end - start);
-        (void)val;
-      }
-    });
+    {
+      std::thread remote_thread([&]() {
+        remote_pinned = NUMAOptimizer::set_current_thread_affinity(cpu1);
+        remote_node = NUMAOptimizer::get_numa_node();
+        if (!remote_pinned || remote_node != 1) {
+          return;
+        }
+        const uint64_t* remote_buf = arr.get_node_buffer(0);
+        const std::size_t len = arr.get_node_size(0);
 
-    local_thread.join();
-    remote_thread.join();
+        for (std::size_t i = 0; i < 50000; ++i) {
+          const uint64_t start = get_time_ns();
+          volatile uint64_t val = remote_buf[i % len];
+          const uint64_t end = get_time_ns();
+          remote_latency.record(end - start);
+          (void)val;
+        }
+      });
+      remote_thread.join();
+    }
 
+    if (!remote_pinned || remote_node != 1) {
+      std::cout << "Benchmark skipped: could not pin remote worker to node 1\n";
+      return;
+    }
+
+    std::cout << "Note: each sample includes two steady_clock reads and "
+                 "sequential stride-1 reads (likely L1/L2 cached).\n";
     local_latency.report("Local Memory Access (node 0 -> node 0)");
     remote_latency.report("Remote Memory Access (node 1 -> node 0)");
   } catch (const std::exception& e) {

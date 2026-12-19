@@ -84,7 +84,7 @@ jobs:
       - name: Install libnuma development package
         run: |
           sudo apt-get update
-          sudo apt-get install --no-install-recommends -y cmake g++ clang++ libnuma-dev
+          sudo apt-get install --no-install-recommends -y libnuma-dev
       - name: Configure and test NUMA module (GCC Release)
         env:
           CXX: g++

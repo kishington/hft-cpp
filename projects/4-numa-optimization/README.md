@@ -38,7 +38,7 @@ NUMAArray:
    - Allocates memory local to specific NUMA node
    - Prevents default allocation on node 0
 
-2. **Thread affinity**: `pthread_setaffinity_np()`
+2. **Thread affinity**: `sched_setaffinity(0, ...)`
    - Pins thread to specific CPU cores
    - Keeps thread on same socket as its working set
 
@@ -94,8 +94,10 @@ ctest --test-dir build-numa -R numa_tests --output-on-failure
 ```
 
 `test_numa` validates error handling, single-node allocation, move semantics,
-and thread affinity on single-node hosts, and also exercises multi-node
-allocation when at least two NUMA nodes are configured. `bench_numa` requires at
-least two NUMA nodes and skips cleanly on single-node systems.
+and thread affinity (skipping the affinity assertion if the process cannot query
+its allowed CPU mask), and also exercises multi-node allocation when at least
+two NUMA nodes are configured. `bench_numa` requires at least two NUMA nodes
+and verified thread pinning, skipping cleanly on single-node or restricted
+systems.
 
 **Note**: Requires Linux with `libnuma` development headers/library installed.

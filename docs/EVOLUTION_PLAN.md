@@ -30,19 +30,19 @@ Supporting modules (`3-lockfree-message-queue`, `4-numa-optimization`, `5-latenc
 
 - **Independent default targets, no connected replay:** Default targets (`1, 2, 3, 6, 7, 8` on non-x86; `5-latency-timer` is x86-only and `4-numa-optimization` is disabled by default in `CMakeLists.txt`) build and test separately. Nothing feeds `8-feed-handler` output into `1-cache-optimized-orderbook` yet.
 - **Order-book hot-path allocations and price scan:** `1-cache-optimized-orderbook` uses `std::unordered_map` for ID lookup (allocates hash nodes on insert), returns dynamically allocated `std::vector` trade logs on match, and scans `O(number of levels)` for best bid/ask.
-- **Project 4 (`4-numa-optimization`):** Excluded in `CMakeLists.txt` pending ownership, lifetime, and `libnuma` fixes.
-- **Release `NDEBUG` test assertions in project 7:** `projects/7-branch-prediction/test_branch.cpp` relies on `assert(...)`. Under `Release` (`-DNDEBUG`), assertions compile away—silently disabling checks and leaving local result variables unused (producing compiler warnings under `-Wall -Wextra`).
-- **Sanitizer CI coverage:** `.github/workflows/native-cxx.yml` runs Release `g++`/`clang++` builds and `dpdk-compile`, but has no ASan, UBSan, or TSan jobs yet (and ASan fails to initialize in Android PRoot).
+- **Project 4 (`4-numa-optimization`):** Opt-in (`HFT_CPP_BUILD_NUMA_EXPERIMENT=ON`) and covered by the `numa-check` CI job; local validation still requires `libnuma`.
+- **Release `NDEBUG` test assertions in projects 5 and 6:** `test_timer.cpp` and `test_cache.cpp` rely on `assert(...)`. Under `Release` (`-DNDEBUG`), those checks compile away. Convert them to runtime checks (`projects/7-branch-prediction/test_branch.cpp` already uses runtime checks).
+- **Sanitizer CI coverage:** `.github/workflows/native-cxx.yml` has ASan + UBSan and TSan jobs (concurrency tests: ring buffer, message queue, feed handler loopback). ASan still cannot initialize in Android PRoot, so ASan validation is x86-runner-only.
 - **Unprofiled loopback trials:** `bench_feed_handler` loopback runs need alternating poll-first vs. direct-first trials with `perf`/`strace` on an x86-64 host.
 
 ## Phased plan
 
 ### Phase 1: Hardening, test correctness, and CI
-- Add an x86-64 sanitizer matrix in `.github/workflows/native-cxx.yml`:
-  - **ASan + UBSan** across the default non-DPDK build/test targets.
-  - **TSan** on concurrency tests (`2-waitfree-ringbuffer`, `3-lockfree-message-queue`, and `8-feed-handler` loopback tests).
-- Fix `projects/7-branch-prediction/test_branch.cpp` to enforce runtime checks in `Release` builds instead of relying on `assert(...)` alone, eliminating the `NDEBUG` unused-variable warnings and ensuring failures actually fail `ctest`.
-- Decide whether `4-numa-optimization` stays in scope: if yes, fix ownership/lifetimes and gate tests cleanly on `libnuma` and multi-node topology; if not, archive it explicitly rather than carrying an unmaintained module.
+
+Completed:
+- x86-64 sanitizer matrix in `.github/workflows/native-cxx.yml`: ASan + UBSan across the default non-DPDK build/test targets, TSan on concurrency tests (`2-waitfree-ringbuffer`, `3-lockfree-message-queue`, and `8-feed-handler` loopback tests).
+- `projects/7-branch-prediction/test_branch.cpp` enforces runtime checks in `Release` builds (it uses `check()` with `std::exit`, not `assert(...)`).
+- `4-numa-optimization` stays in scope, opt-in via `HFT_CPP_BUILD_NUMA_EXPERIMENT=ON`, covered by the `numa-check` CI job.
 
 ### Phase 2: Measure and trim order-book hot-path overhead
 - Profile and count allocations in `1-cache-optimized-orderbook` under a reproducible `bench_orderbook` workload before changing data structures.
