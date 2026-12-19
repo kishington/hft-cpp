@@ -76,3 +76,40 @@ jobs:
         run: cmake --build build-tsan --target test_ringbuffer test_queue test_feed_handler --parallel 2
       - name: Run concurrency tests under TSan
         run: ctest --test-dir build-tsan -R "^(ringbuffer_tests|queue_tests|feed_handler_tests)$" --output-on-failure
+
+  numa-check:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+      - name: Install libnuma development package
+        run: |
+          sudo apt-get update
+          sudo apt-get install --no-install-recommends -y libnuma-dev
+      - name: Configure and test NUMA module (GCC Release)
+        env:
+          CXX: g++
+        run: |
+          cmake -S . -B build-numa-gcc -DCMAKE_BUILD_TYPE=Release -DHFT_CPP_BUILD_NUMA_EXPERIMENT=ON
+          cmake --build build-numa-gcc --target test_numa bench_numa --parallel 2
+          ctest --test-dir build-numa-gcc -R "^numa_tests$" --output-on-failure
+          ./build-numa-gcc/projects/4-numa-optimization/bench_numa
+      - name: Configure and test NUMA module (Clang Release)
+        env:
+          CXX: clang++
+        run: |
+          cmake -S . -B build-numa-clang -DCMAKE_BUILD_TYPE=Release -DHFT_CPP_BUILD_NUMA_EXPERIMENT=ON
+          cmake --build build-numa-clang --target test_numa bench_numa --parallel 2
+          ctest --test-dir build-numa-clang -R "^numa_tests$" --output-on-failure
+      - name: Run NUMA tests under ASan + UBSan and TSan
+        env:
+          CXX: g++
+          UBSAN_OPTIONS: print_stacktrace=1:halt_on_error=1
+        run: |
+          cmake -S . -B build-numa-asan -DCMAKE_BUILD_TYPE=Debug -DHFT_CPP_BUILD_NUMA_EXPERIMENT=ON \
+            -DCMAKE_CXX_FLAGS="-O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer"
+          cmake --build build-numa-asan --target test_numa --parallel 2
+          ctest --test-dir build-numa-asan -R "^numa_tests$" --output-on-failure
+          cmake -S . -B build-numa-tsan -DCMAKE_BUILD_TYPE=Debug -DHFT_CPP_BUILD_NUMA_EXPERIMENT=ON \
+            -DCMAKE_CXX_FLAGS="-O1 -g -fsanitize=thread -fno-omit-frame-pointer"
+          cmake --build build-numa-tsan --target test_numa --parallel 2
+          ctest --test-dir build-numa-tsan -R "^numa_tests$" --output-on-failure

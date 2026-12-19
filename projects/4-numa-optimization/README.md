@@ -38,7 +38,7 @@ NUMAArray:
    - Allocates memory local to specific NUMA node
    - Prevents default allocation on node 0
 
-2. **Thread affinity**: `pthread_setaffinity_np()`
+2. **Thread affinity**: `sched_setaffinity(0, ...)`
    - Pins thread to specific CPU cores
    - Keeps thread on same socket as its working set
 
@@ -58,7 +58,7 @@ NUMAArray:
 | Remote access | 200-300 ns | Cross-socket latency |
 | Allocation on node | O(1) | Guided placement |
 
-## Typical Latencies (Intel Xeon, 2-socket)
+## Typical Reference Latencies (2-socket Xeon baseline, not locally measured)
 
 ```
 Local memory read:
@@ -81,13 +81,23 @@ Cross-socket penalty: ~3.5x
 
 Result: All hot-path operations stay on same socket.
 
-## Compile & Run (Linux only)
+## Build and Run (Linux with `libnuma`)
 
-```bash
-cd projects/4-numa-optimization
-make
-./test_numa
-./bench_numa
+From the repository root:
+
+```sh
+cmake -S . -B build-numa -DCMAKE_BUILD_TYPE=Release \
+  -DHFT_CPP_BUILD_NUMA_EXPERIMENT=ON
+cmake --build build-numa --target test_numa bench_numa
+ctest --test-dir build-numa -R numa_tests --output-on-failure
+./build-numa/projects/4-numa-optimization/bench_numa
 ```
 
-**Note**: Requires Linux with libnuma and proper BIOS settings (interleaved vs. local allocation).
+`test_numa` validates error handling, single-node allocation, move semantics,
+and thread affinity (skipping the affinity assertion if the process cannot query
+its allowed CPU mask), and also exercises multi-node allocation when at least
+two NUMA nodes are configured. `bench_numa` requires at least two NUMA nodes
+and verified thread pinning, skipping cleanly on single-node or restricted
+systems.
+
+**Note**: Requires Linux with `libnuma` development headers/library installed.

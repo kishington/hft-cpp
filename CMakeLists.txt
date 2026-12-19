@@ -10,7 +10,7 @@ option(HFT_CPP_NATIVE_OPTIMIZATION
 option(HFT_CPP_BUILD_MESSAGE_QUEUE
        "Build the bounded MPMC message queue experiment" ON)
 option(HFT_CPP_BUILD_NUMA_EXPERIMENT
-       "Build the unaudited NUMA experiment (requires libnuma)" OFF)
+       "Build the NUMA experiment (requires libnuma)" OFF)
 option(HFT_CPP_BUILD_DPDK_FEED_HANDLER
        "Build the optional DPDK kernel-bypass feed receiver (requires libdpdk)"
        OFF)
@@ -36,7 +36,7 @@ if(HFT_CPP_BUILD_NUMA_EXPERIMENT)
   add_subdirectory(projects/4-numa-optimization)
 else()
   message(STATUS
-    "Skipping project 4: the NUMA experiment needs API, lifetime, and dependency fixes")
+    "Skipping project 4: opt-in NUMA experiment disabled (HFT_CPP_BUILD_NUMA_EXPERIMENT=OFF)")
 endif()
 
 if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|i[3-6]86)$")

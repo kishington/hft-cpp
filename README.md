@@ -16,7 +16,7 @@ measurement caveats.
 1. Cache-oriented order book
 2. Bounded SPSC/MPMC ring buffer
 3. Bounded MPMC message queue
-4. NUMA allocation and affinity (deferred: ownership and platform issues remain)
+4. NUMA allocation and affinity (opt-in via `-DHFT_CPP_BUILD_NUMA_EXPERIMENT=ON`; requires `libnuma`)
 5. RDTSC latency timer (x86-specific)
 6. Cache access and prefetch experiments
 7. Branch prediction and data layout examples
@@ -24,9 +24,9 @@ measurement caveats.
 
 The source and Git history for every experiment are preserved. The default
 build includes the order book, bounded ring and message queues, cache,
-branch-prediction projects, and the UDP feed handler. The optional DPDK target
-is disabled by default. The NUMA experiment remains excluded pending repairs;
-the timer is included only on x86 targets.
+branch-prediction projects, and the UDP feed handler. Both the NUMA experiment
+and the DPDK target are opt-in because they require external system libraries
+(`libnuma` / `libdpdk`); the RDTSC timer is included only on x86 targets.
 
 ## Repository structure
 
@@ -85,7 +85,6 @@ requires explicit NIC provisioning and device ownership. Use
 
 The original linked-node queue design was replaced with a bounded message
 queue backed by the ring-buffer implementation. Its history remains available
-in Git. The NUMA experiment is deferred because its ownership and platform
-handling need repair. The next milestone is to replay a documented market-data
-update distribution through the feed parser and order book, then compare the
-kernel UDP and DPDK paths on a provisioned network host.
+in Git. The next milestone is to replay a documented market-data update
+distribution through the feed parser and order book, then compare the kernel
+UDP and DPDK paths on a provisioned network host.
