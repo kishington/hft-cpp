@@ -179,6 +179,14 @@ can be split into smaller, independently deliverable tasks:
    in the new code, `alignas`, SIMD, branchless hints,
    `consteval`.
 
+### Low-hanging fruit
+
+- Deduplicate the `check(bool, const char*)` test helper across
+  `test_branch.cpp`, `test_cache.cpp`, `test_timer.cpp`,
+  `test_orderbook.cpp`, and the t2t tests (currently duplicated).
+- Add messages to the `static_assert(std::is_standard_layout_v<...>)`
+  checks in `tick-to-trade/include/hft/tick2trade/types.hpp`.
+
 ## 4. Improvements to bring the repository into alignment
 
 1. Complete EVOLUTION_PLAN Phase 2 (order book hot path) before new
