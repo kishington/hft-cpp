@@ -18,10 +18,27 @@ state, which gaps remain, and the current alignment status.
   `static_assert`), templates vs virtual (zero-overhead
   polymorphism), memory (stack/heap, ownership, leak detection with
   sanitizers).
-- **Latency challenges** (30+, by engineers from production trading
-  systems): order books, FIX protocol parsing, lock-free queues,
-  seqlocks, feed arbitration, implied pricing, cross-CCX ring
-  buffers, build-flag optimization, custom allocators.
+- **Latency challenges** (current list of 20, by engineers from production
+  trading systems):
+  - Best Price Tracker (high-performance limit order book)
+  - Multi-Symbol Order Book (queue position tracking, venue interaction)
+  - Event Scheduler (millions of pending events; No Cancel variant)
+  - Ring Buffer (SPSC)
+  - Seqlock (one writer, multiple readers, no blocking)
+  - String Map (string keys up to 16 chars, uint32 values)
+  - Ticker Lookup (fastest ticker symbol lookup table)
+  - FIX Parser (high-performance FIX protocol parser for order messages)
+  - FIX Encoder (high-performance FIX message encoder for order entry)
+  - Rolling Counter (sliding window count)
+  - Feed Arbiter (arbitrate redundant UDP multicast feeds)
+  - Implied Book (futures exchanges: calendar spreads, butterflies, strips)
+  - Build Optimization (flags-only; code frozen)
+  - Implied Volatility Solver
+  - Monte Carlo Pricer (European, Asian, barrier options)
+  - Cross-CCX Ring Buffer (same interface as Ring Buffer, cross-CCX)
+  - Build Optimization II (flags-only)
+  - Memory Triathlon (custom allocator only)
+  - Fast Integer-to-String (`uint64_t` to decimal text)
 - **Low Latency Trading Insights** (book): CPU microarchitecture;
   memory hierarchy and caches (prefetching, false sharing); branch
   prediction; compiler mastery (UB as a performance tool, LTO,
@@ -99,6 +116,18 @@ New `tick-to-trade` system (phases 1-3 of the task spec):
 
 Docs: `EVOLUTION_PLAN.md` (phased plan), `engineering-lessons.md`
 (recorded defects and measurement caveats), `benchmark-environments.md`.
+
+### 2.1 Challenge coverage mapping
+
+Already covered by the current repository (partial):
+- Best Price Tracker ≈ project 1 (order book)
+- Ring Buffer ≈ project 2 (SPSC ring buffer)
+
+Candidates to add (following the repo's per-project pattern):
+- Multi-Symbol Order Book, Seqlock, String Map, Ticker Lookup, FIX
+  Parser, FIX Encoder, Rolling Counter, Feed Arbiter, Implied Book,
+  Cross-CCX Ring Buffer, Build Optimization (I/II), Memory Triathlon,
+  Fast Integer-to-String.
 
 ## 3. Alignment assessment
 
