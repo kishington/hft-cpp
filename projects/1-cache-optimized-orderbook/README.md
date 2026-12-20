@@ -16,15 +16,16 @@ than pointers. An ID index maps each live order ID to its pool slot.
 
 This reduces the original roughly 320 MB inline object to a small price grid
 plus a configurable pool (100,000 orders by default), avoiding a huge stack
-allocation. Adds and cancellations do not allocate order nodes. The unordered
-ID index allocates hash nodes on insertion, and matching returns and records
-trade vectors that may allocate; this is not yet a zero-allocation hot path.
+allocation. Adds and cancellations do not allocate order nodes. The ID index
+is a bounded open-addressed table (linear probing with tombstones) and
+allocates nothing; matching appends trades to a caller-provided output vector
+instead of allocating a return vector.
 
 ## Complexity and trade-offs
 
 - Price-level lookup and displayed-size query: O(1).
-- Add: average O(1) ID insertion plus O(1) FIFO append; hash-table insertion
-  may allocate.
+- Add: average O(1) ID insertion plus O(1) FIFO append; the open-addressed
+  ID index does not allocate.
 - Cancel by ID: average O(1) hash lookup plus O(1) unlink.
 - Market-order sweep: O(number of price levels visited + orders filled).
 - Best bid/ask: O(number of price levels), since this version scans the grid.
@@ -69,10 +70,11 @@ escape the class. The price grid is contiguous, while orders at one level are
 linked in insertion order. This avoids shifting on cancellation at the cost of
 extra indexes and dependent loads.
 
-The ID map provides average O(1) lookup, while best-price discovery scans price
-levels and is O(number of levels). FIFO lists preserve insertion order.
+The bounded open-addressed ID index provides average O(1) lookup, while
+best-price discovery still scans price levels and is O(number of levels).
+FIFO lists preserve insertion order.
 Exhaustion is reported through the add-order result, and match operations
-return a dynamically sized trade vector, so output allocation is part of that
-API cost. A bitmap can accelerate best-price discovery at the cost of extra
+append trades to a caller-provided output vector; no return-vector
+allocation remains. A bitmap can accelerate best-price discovery at the cost of extra
 index state; an intrusive hash index changes memory use and dependent-load
 behavior.

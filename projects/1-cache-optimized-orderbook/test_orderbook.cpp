@@ -63,8 +63,9 @@ void test_fifo_partial_and_full_fills() {
   check(book.add_order(10, 10060, 3, Side::SELL), "first ask rejected");
   check(book.add_order(11, 10060, 4, Side::SELL), "second ask rejected");
 
-  const auto first_fill = book.match_market_order(5, Side::BUY);
-  check(first_fill.size() == 2, "market order did not produce two fills");
+  std::vector<Trade> first_fill;
+  const auto first_fill_count = book.match_market_order(5, Side::BUY, first_fill);
+  check(first_fill_count == 2, "market order did not produce two fills");
   check(first_fill[0].sell_id == 10 && first_fill[0].qty == 3,
         "same-price FIFO priority was not preserved");
   check(first_fill[1].sell_id == 11 && first_fill[1].qty == 2,
@@ -75,8 +76,9 @@ void test_fifo_partial_and_full_fills() {
         "remaining quantity after partial fill is incorrect");
   check(book.order_count() == 1, "fully filled order remains indexed");
 
-  const auto final_fill = book.match_market_order(10, Side::BUY);
-  check(final_fill.size() == 1 && final_fill[0].sell_id == 11 &&
+  std::vector<Trade> final_fill;
+  const auto final_fill_count = book.match_market_order(10, Side::BUY, final_fill);
+  check(final_fill_count == 1 && final_fill[0].sell_id == 11 &&
             final_fill[0].qty == 2,
         "remaining order was not fully filled");
   check(book.best_ask() == -1, "filled ask remains in the book");
@@ -91,8 +93,9 @@ void test_cancel_preserves_fifo_for_remaining_orders() {
   check(book.add_order(62, 10070, 3, Side::SELL), "last ask rejected");
   check(book.cancel_order(61), "middle order was not cancelled");
 
-  const auto trades = book.match_market_order(5, Side::BUY);
-  check(trades.size() == 2 && trades[0].sell_id == 60 &&
+  std::vector<Trade> trades;
+  const auto trades_count = book.match_market_order(5, Side::BUY, trades);
+  check(trades_count == 2 && trades[0].sell_id == 60 &&
             trades[0].qty == 2 && trades[1].sell_id == 62 &&
             trades[1].qty == 3,
         "cancellation changed FIFO order of remaining orders");
@@ -103,8 +106,9 @@ void test_price_priority_and_sell_side() {
   check(book.add_order(20, 10050, 2, Side::BUY), "best bid rejected");
   check(book.add_order(21, 10040, 4, Side::BUY), "lower bid rejected");
 
-  const auto trades = book.match_market_order(5, Side::SELL);
-  check(trades.size() == 2, "market sell did not sweep two price levels");
+  std::vector<Trade> trades;
+  const auto trades_count = book.match_market_order(5, Side::SELL, trades);
+  check(trades_count == 2, "market sell did not sweep two price levels");
   check(trades[0].buy_id == 20 && trades[0].price_cents == 10050 &&
             trades[0].qty == 2,
         "market sell did not execute at the best bid first");
@@ -120,7 +124,8 @@ void test_price_priority_and_sell_side() {
 void test_clear_and_reuse() {
   CacheOptimizedOrderBook book(1);
   check(book.add_order(30, 10050, 7, Side::BUY), "order rejected");
-  check(book.match_market_order(2, Side::SELL).size() == 1,
+  std::vector<Trade> partial;
+  check(book.match_market_order(2, Side::SELL, partial) == 1,
         "partial market execution failed");
   book.clear();
 
@@ -135,9 +140,10 @@ void test_clear_and_reuse() {
 void test_nonpositive_market_quantity() {
   CacheOptimizedOrderBook book(2);
   check(book.add_order(40, 10060, 5, Side::SELL), "ask rejected");
-  check(book.match_market_order(0, Side::BUY).empty(),
+  std::vector<Trade> none;
+  check(book.match_market_order(0, Side::BUY, none) == 0,
         "zero-sized market order generated trades");
-  check(book.match_market_order(-1, Side::BUY).empty(),
+  check(book.match_market_order(-1, Side::BUY, none) == 0,
         "negative-sized market order generated trades");
   check(book.get_ask_size_at(10060) == 5,
         "invalid market order changed resting quantity");
