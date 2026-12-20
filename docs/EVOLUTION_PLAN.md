@@ -34,6 +34,17 @@ Supporting modules (`3-lockfree-message-queue`, `4-numa-optimization`, `5-latenc
 - **Sanitizer CI coverage:** `.github/workflows/native-cxx.yml` has ASan + UBSan and TSan jobs (concurrency tests: ring buffer, message queue, feed handler loopback). ASan still cannot initialize in Android PRoot, so ASan validation is x86-runner-only.
 - **Unprofiled loopback trials:** `bench_feed_handler` loopback runs need alternating poll-first vs. direct-first trials with `perf`/`strace` on an x86-64 host.
 
+## Low-hanging fruit
+
+- Deduplicate the `check(bool, const char*)` test helper across
+  `projects/7-branch-prediction/test_branch.cpp`,
+  `projects/6-cache-optimization/test_cache.cpp`,
+  `projects/5-latency-timer/test_timer.cpp`,
+  `projects/1-cache-optimized-orderbook/test_orderbook.cpp`, and the
+  tick-to-trade tests (currently duplicated).
+- Add messages to the `static_assert(std::is_standard_layout_v<...>)`
+  checks in `tick-to-trade/include/hft/tick2trade/types.hpp`.
+
 ## Phased plan
 
 ### Phase 1: Hardening, test correctness, and CI

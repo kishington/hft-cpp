@@ -96,6 +96,17 @@ Design decisions:
   stress, high-volume, multi-instrument, edge cases.
 - Benchmarks and low-latency investigation; concurrency phase.
 
+## Low-hanging fruit
+
+- Deduplicate the `check(bool, const char*)` test helper across
+  `projects/7-branch-prediction/test_branch.cpp`,
+  `projects/6-cache-optimization/test_cache.cpp`,
+  `projects/5-latency-timer/test_timer.cpp`,
+  `projects/1-cache-optimized-orderbook/test_orderbook.cpp`, and
+  the tick-to-trade tests (currently duplicated).
+- Add messages to the `static_assert(std::is_standard_layout_v<...>)`
+  checks in `tick-to-trade/include/hft/tick2trade/types.hpp`.
+
 ## Next step
 
 Implement the order book (phase 4): limit order book with add,
