@@ -129,3 +129,10 @@ supported x86-64 Linux runner.
 - **Follow-up questions:** Should the ID table use robin-hood style
   clustering or backward-shift deletion instead of tombstones? Is
   the best-bid/ask scan justified to stay O(levels)?
+
+## Best bid/ask scan cost
+
+- **Symptom:** `best_bid()`/`best_ask()` in `1-cache-optimized-orderbook` scan price levels linearly, so their cost depends on where the best level sits in the 10 001-level price grid.
+- **Evidence:** Standalone benchmark (steady_clock, N=100000, one order per side at the extreme prices): best bid at max price p50≈273ns/p99≈1055ns; best bid at min price p50≈7304ns/p99≈8281ns. best ask is symmetric.
+- **Interpretation:** When the top of book is near the grid edge, the scan is ~sub-microsecond; when the best level is at the opposite extreme, each call costs ~7 µs. The O(number of levels) scan matters for states where the best level is at the far end.
+- **Follow-up:** The Phase 2 remaining item stands: evaluate a price-level bitset or hierarchical summary for best-bid/ask lookup only if this measurement shows the scan matters for the target price range and update mix.
