@@ -7,8 +7,8 @@ CacheOptimizedOrderBook::CacheOptimizedOrderBook(std::size_t order_capacity)
     : bids_(price_level_count),
       asks_(price_level_count),
       order_pool_(order_capacity),
+      id_index_(order_capacity),
       free_head_(order_capacity == 0 ? no_order : 0) {
-  order_index_.reserve(order_capacity);
   for (std::size_t index = 0; index < order_capacity; ++index) {
     order_pool_[index].next_free =
         index + 1 < order_capacity ? index + 1 : no_order;
@@ -60,9 +60,7 @@ bool CacheOptimizedOrderBook::add_order(int id, int price_cents, int qty,
   const auto price_index =
       static_cast<std::size_t>(price_cents - min_price);
   const std::size_t node_index = free_head_;
-  const auto [entry, inserted] = order_index_.try_emplace(id, node_index);
-  (void)entry;
-  if (!inserted) {
+  if (!id_index_.insert(id, node_index)) {
     return false;
   }
 
@@ -89,22 +87,21 @@ bool CacheOptimizedOrderBook::add_order(int id, int price_cents, int qty,
 }
 
 bool CacheOptimizedOrderBook::cancel_order(int id) {
-  const auto entry = order_index_.find(id);
-  if (entry == order_index_.end()) {
+  std::size_t node_index = 0;
+  if (!id_index_.find(id, node_index)) {
     return false;
   }
-
-  const std::size_t node_index = entry->second;
-  order_index_.erase(entry);
+  id_index_.erase(id);
   unlink_and_release(node_index);
   return true;
 }
 
-std::vector<Trade> CacheOptimizedOrderBook::match_market_order(int qty,
-                                                               Side side) {
-  std::vector<Trade> trades;
+std::size_t CacheOptimizedOrderBook::match_market_order(int qty,
+                                                         Side side,
+                                                         std::vector<Trade>& out) {
+  const std::size_t out_start = out.size();
   if (qty <= 0) {
-    return trades;
+    return 0;
   }
 
   Side resting_side = side == Side::BUY ? Side::SELL : Side::BUY;
@@ -124,16 +121,16 @@ std::vector<Trade> CacheOptimizedOrderBook::match_market_order(int qty,
       const int resting_order_id = node.order.id;
 
       if (side == Side::BUY) {
-        trades.push_back(
+        out.push_back(
             Trade{-1, resting_order_id, price_index + min_price, matched_qty});
       } else {
-        trades.push_back(
+        out.push_back(
             Trade{resting_order_id, -1, price_index + min_price, matched_qty});
       }
 
       qty -= matched_qty;
       if (matched_qty == node.order.qty) {
-        order_index_.erase(resting_order_id);
+        id_index_.erase(resting_order_id);
         unlink_and_release(node_index);
       } else {
         node.order.qty -= matched_qty;
@@ -143,8 +140,10 @@ std::vector<Trade> CacheOptimizedOrderBook::match_market_order(int qty,
     price_index += direction;
   }
 
-  trade_log_.insert(trade_log_.end(), trades.begin(), trades.end());
-  return trades;
+  trade_log_.insert(trade_log_.end(),
+                    out.begin() + static_cast<std::ptrdiff_t>(out_start),
+                    out.end());
+  return out.size() - out_start;
 }
 
 int CacheOptimizedOrderBook::best_bid() const noexcept {
@@ -187,7 +186,7 @@ std::int64_t CacheOptimizedOrderBook::get_ask_size_at(
 void CacheOptimizedOrderBook::clear() noexcept {
   std::fill(bids_.begin(), bids_.end(), OrderLevel{});
   std::fill(asks_.begin(), asks_.end(), OrderLevel{});
-  order_index_.clear();
+  id_index_.reset();
   trade_log_.clear();
 
   free_head_ = order_pool_.empty() ? no_order : 0;

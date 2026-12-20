@@ -29,7 +29,7 @@ Supporting modules (`3-lockfree-message-queue`, `4-numa-optimization`, `5-latenc
 ## Current gaps
 
 - **Independent default targets, no connected replay:** Default targets (`1, 2, 3, 6, 7, 8` on non-x86; `5-latency-timer` is x86-only and `4-numa-optimization` is disabled by default in `CMakeLists.txt`) build and test separately. Nothing feeds `8-feed-handler` output into `1-cache-optimized-orderbook` yet.
-- **Order-book hot-path allocations and price scan:** `1-cache-optimized-orderbook` uses `std::unordered_map` for ID lookup (allocates hash nodes on insert), returns dynamically allocated `std::vector` trade logs on match, and scans `O(number of levels)` for best bid/ask.
+- **Order-book best bid/ask scan:** `1-cache-optimized-orderbook` still scans `O(number of levels)` for best bid/ask.
 - **Project 4 (`4-numa-optimization`):** Opt-in (`HFT_CPP_BUILD_NUMA_EXPERIMENT=ON`) and covered by the `numa-check` CI job; local validation still requires `libnuma`.
 - **Sanitizer CI coverage:** `.github/workflows/native-cxx.yml` has ASan + UBSan and TSan jobs (concurrency tests: ring buffer, message queue, feed handler loopback). ASan still cannot initialize in Android PRoot, so ASan validation is x86-runner-only.
 - **Unprofiled loopback trials:** `bench_feed_handler` loopback runs need alternating poll-first vs. direct-first trials with `perf`/`strace` on an x86-64 host.
@@ -44,9 +44,12 @@ Completed:
 - `4-numa-optimization` stays in scope, opt-in via `HFT_CPP_BUILD_NUMA_EXPERIMENT=ON`, covered by the `numa-check` CI job.
 
 ### Phase 2: Measure and trim order-book hot-path overhead
-- Profile and count allocations in `1-cache-optimized-orderbook` under a reproducible `bench_orderbook` workload before changing data structures.
-- Define capacity, full-table, deletion, and probe policies before replacing `std::unordered_map` with a bounded open-addressed or intrusive ID table.
-- Replace allocating `std::vector` trade returns with a caller-owned output span/buffer or bounded callback.
+
+Completed:
+- Replaced the `std::unordered_map` ID index with a bounded open-addressed table (linear probing with tombstones) in `projects/1-cache-optimized-orderbook/orderbook.hpp`.
+- `match_market_order` now appends trades to a caller-provided output vector instead of allocating a return vector.
+
+Remaining:
 - Evaluate a price-level bitset or hierarchical summary for best-bid/ask lookup only if profiling shows the `O(levels)` scan matters for the target price range and update mix.
 
 ### Phase 3: Feed-to-book replay integration

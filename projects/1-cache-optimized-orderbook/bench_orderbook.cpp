@@ -113,8 +113,8 @@ int main() {
 
     benchmark("Market buy (10 resting orders)", 1000,
               [&](std::size_t) {
-                const auto trades =
-                    matching_book.match_market_order(1000, Side::BUY);
+                std::vector<Trade> trades;
+                matching_book.match_market_order(1000, Side::BUY, trades);
                 if (trades.size() != 10) {
                   throw std::runtime_error(
                       "unexpected trade count during benchmark");

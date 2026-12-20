@@ -124,10 +124,12 @@ Docs: `EVOLUTION_PLAN.md` (phased plan), `engineering-lessons.md`
   order book replay.
 
 ### Missing (highest-priority gaps)
-1. Order book hot-path rework: replace `std::unordered_map` ID
-   lookup with a bounded open-addressed/intrusive table; return
-   trades via a caller-owned span/buffer; replace O(levels)
-   best bid/ask scan with a summary structure.
+1. Order book hot-path rework (partially done): the `std::unordered_map`
+   ID index was replaced with a bounded open-addressed table
+   (linear probing with tombstones), and `match_market_order` now
+   appends trades to a caller-provided output vector instead of
+   allocating a return vector; the O(levels) best bid/ask scan
+   remains pending (see EVOLUTION_PLAN Phase 2).
 2. End-to-end tick-to-trade pipeline (order book, market state,
    strategy, risk, OMS, execution gateway, positions/P&L, engine,
    CLI) per the task spec phases 4-9.
@@ -161,3 +163,17 @@ Docs: `EVOLUTION_PLAN.md` (phased plan), `engineering-lessons.md`
 Status maintained in this section and in
 `TICK_TO_TRADE_ROADMAP.md`. Current status: partially aligned.
 See `TICK_TO_TRADE_ROADMAP.md` for the living status.
+## 6. Nice-to-have ideas (parallel work)
+
+- **Test/benchmark pipeline UI:** a small tool that runs the test and
+  benchmark targets in one place and visualizes results (pass/fail,
+  throughput, latency percentiles), so the full pipeline can be
+  observed without manual ctest/bench invocations.
+- **Brokerage account integration:** a module to connect to a real
+  brokerage (e.g., Interactive Brokers) for end-to-end testing with
+  real market data; real-money execution stays out of scope, so
+  validation would use simulated data.
+- **Parallel "game dev" repository:** a game built with the same C++
+  low-latency techniques as the HFT work (cache/layout-aware data
+  structures, lock-free patterns, measurement-first benchmarks) that
+  can be played, using the techniques as a vehicle.

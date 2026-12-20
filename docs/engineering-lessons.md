@@ -104,3 +104,28 @@ supported x86-64 Linux runner.
 - **Follow-up questions:** Should the remaining test files adopt the
   same `check()` pattern? Is `is_standard_layout_v` the right guard
   for the t2t contract structs?
+
+## Bounded ID index and caller-owned match output
+
+- **Symptom:** The order book used a `std::unordered_map` for ID lookup
+  (allocating hash nodes on insert) and `match_market_order` allocated
+  a return `std::vector<Trade>` on every call.
+- **Root cause:** Both allocations happened on the hot path: ID index
+  insertion and trade production.
+- **Evidence:** `EVOLUTION_PLAN.md` listed this under Phase 2 gaps;
+  `bench_orderbook` and the order book tests exercise add/cancel/match
+  heavily.
+- **Correction:** Replaced the unordered map with `BoundedIdIndex`
+  (open addressing, linear probing, tombstones for cancelled/filled
+  IDs). `match_market_order` now takes `std::vector<Trade>& out`,
+  appends the call's trades to it, and returns the count; the book
+  history (`get_trades()`) still records all trades.
+- **Trade-off:** Tombstones reduce the number of usable slots and
+  degrade lookup slightly as the table fills; probe loops are bounded
+  by the table size. The best bid/ask scan remains O(number of
+  price levels) until profiling justifies a summary structure.
+- **Validation:** `test_orderbook` (updated for the new match API)
+  passes; `bench_orderbook` builds; full ctest suite passes.
+- **Follow-up questions:** Should the ID table use robin-hood style
+  clustering or backward-shift deletion instead of tombstones? Is
+  the best-bid/ask scan justified to stay O(levels)?
