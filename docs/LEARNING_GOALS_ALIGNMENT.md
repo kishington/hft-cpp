@@ -198,8 +198,26 @@ can be split into smaller, independently deliverable tasks:
 ## 5. Alignment status
 
 Status maintained in this section and in
-`TICK_TO_TRADE_ROADMAP.md`. Current status: partially aligned.
-See `TICK_TO_TRADE_ROADMAP.md` for the living status.
+`TICK_TO_TRADE_ROADMAP.md`.
+
+Per-source status:
+- HFT University: partially aligned (C++ Basics subset and the
+  Best Price Tracker / Ring Buffer challenges covered; the remaining
+  latency challenges are listed in "Missing").
+- GetCracked.io: partially aligned (span usage and lock-free SPSC
+  patterns adopted; L1 cache / unordered_map / perf study set
+  pending).
+- Low Latency System (task spec sections 11-12): partially aligned
+  (allocation, cache locality, false sharing, branch prediction,
+  atomics, lock-free, SPSC ring buffers, batching, CPU affinity,
+  NUMA; controlled microbenchmarks still pending).
+- lowlatencysystem.com: partially aligned (resource collection
+  recorded; no code implemented from it).
+
+Overall: partially aligned. The authoritative breakdown is in
+"3. Alignment assessment" (Well aligned / Partially aligned /
+Missing). See `TICK_TO_TRADE_ROADMAP.md` for the living status.
+
 ## 6. Nice-to-have ideas (parallel work)
 
 - **Test/benchmark pipeline UI:** a small tool that runs the test and
