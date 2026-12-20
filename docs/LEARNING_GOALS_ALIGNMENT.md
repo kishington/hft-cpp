@@ -123,11 +123,19 @@ Already covered by the current repository (partial):
 - Best Price Tracker ≈ project 1 (order book)
 - Ring Buffer ≈ project 2 (SPSC ring buffer)
 
-Candidates to add (following the repo's per-project pattern):
-- Multi-Symbol Order Book, Seqlock, String Map, Ticker Lookup, FIX
-  Parser, FIX Encoder, Rolling Counter, Feed Arbiter, Implied Book,
-  Cross-CCX Ring Buffer, Build Optimization (I/II), Memory Triathlon,
-  Fast Integer-to-String.
+Candidates to add (following the repo's per-project pattern). The list
+can be split into smaller, independently deliverable tasks:
+- Multi-Symbol Order Book (core; queue position tracking and venue
+  interaction can be follow-ups)
+- Seqlock
+- String Map, Ticker Lookup, Rolling Counter, Fast Integer-to-String
+  (each a single-component task)
+- FIX Parser, FIX Encoder (separate protocol tasks)
+- Cross-CCX Ring Buffer (same interface as Ring Buffer plus cross-CCX)
+- Feed Arbiter
+- Implied Book
+- Build Optimization (I) and Build Optimization II (separate flags-only tasks)
+- Memory Triathlon (custom allocator only)
 
 ## 3. Alignment assessment
 
