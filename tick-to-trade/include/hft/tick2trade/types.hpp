@@ -114,11 +114,17 @@ struct OrderRecord {
   std::uint64_t updated_ns{};
 };
 
-static_assert(std::is_standard_layout_v<MarketDataMessage>);
-static_assert(std::is_standard_layout_v<MarketDataEvent>);
-static_assert(std::is_standard_layout_v<OrderEvent>);
-static_assert(std::is_standard_layout_v<ExecutionRecord>);
-static_assert(std::is_standard_layout_v<Position>);
-static_assert(std::is_standard_layout_v<OrderRecord>);
+static_assert(std::is_standard_layout_v<MarketDataMessage>,
+              "MarketDataMessage must have standard layout");
+static_assert(std::is_standard_layout_v<MarketDataEvent>,
+              "MarketDataEvent must have standard layout");
+static_assert(std::is_standard_layout_v<OrderEvent>,
+              "OrderEvent must have standard layout");
+static_assert(std::is_standard_layout_v<ExecutionRecord>,
+              "ExecutionRecord must have standard layout");
+static_assert(std::is_standard_layout_v<Position>,
+              "Position must have standard layout");
+static_assert(std::is_standard_layout_v<OrderRecord>,
+              "OrderRecord must have standard layout");
 
 }  // namespace hft::t2t
