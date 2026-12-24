@@ -1,4 +1,5 @@
 #include "ringbuffer.hpp"
+#include "hft/test_check.hpp"
 
 #include <atomic>
 #include <cstddef>
@@ -11,37 +12,33 @@
 
 namespace {
 
-void check(bool condition, const char* message) {
-  if (!condition) {
-    throw std::runtime_error(message);
-  }
-}
+using hft::test::require;
 
 void test_spsc_capacity_and_fifo() {
   BoundedRingBuffer<int, 16> queue;
   for (int value = 0; value < 16; ++value) {
-    check(queue.push_spsc(value), "SPSC queue rejected an item before full");
+    require(queue.push_spsc(value), "SPSC queue rejected an item before full");
   }
-  check(!queue.push_spsc(99), "SPSC queue accepted an item while full");
+  require(!queue.push_spsc(99), "SPSC queue accepted an item while full");
 
   int value = -1;
-  check(queue.pop_spsc(value) && value == 0, "SPSC FIFO head mismatch");
-  check(queue.push_spsc(99), "SPSC queue did not reuse a released slot");
+  require(queue.pop_spsc(value) && value == 0, "SPSC FIFO head mismatch");
+  require(queue.push_spsc(99), "SPSC queue did not reuse a released slot");
 
   for (int expected = 1; expected < 16; ++expected) {
-    check(queue.pop_spsc(value) && value == expected,
+    require(queue.pop_spsc(value) && value == expected,
           "SPSC FIFO order mismatch");
   }
-  check(queue.pop_spsc(value) && value == 99, "SPSC wrapped item mismatch");
-  check(!queue.pop_spsc(value), "SPSC queue returned an item while empty");
+  require(queue.pop_spsc(value) && value == 99, "SPSC wrapped item mismatch");
+  require(!queue.pop_spsc(value), "SPSC queue returned an item while empty");
 }
 
 void test_spsc_wraparound() {
   BoundedRingBuffer<std::uint64_t, 8> queue;
   std::uint64_t value = 0;
   for (std::uint64_t expected = 0; expected < 10000; ++expected) {
-    check(queue.push_spsc(expected), "SPSC push failed during wraparound");
-    check(queue.pop_spsc(value) && value == expected,
+    require(queue.push_spsc(expected), "SPSC push failed during wraparound");
+    require(queue.pop_spsc(value) && value == expected,
           "SPSC wraparound corrupted FIFO order");
   }
 }
@@ -49,34 +46,34 @@ void test_spsc_wraparound() {
 void test_move_only_payload() {
   BoundedRingBuffer<std::unique_ptr<int>, 2> queue;
   auto sent = std::make_unique<int>(42);
-  check(queue.push_spsc(std::move(sent)), "SPSC rejected move-only payload");
-  check(!sent, "SPSC push did not transfer ownership");
+  require(queue.push_spsc(std::move(sent)), "SPSC rejected move-only payload");
+  require(!sent, "SPSC push did not transfer ownership");
 
   std::unique_ptr<int> received;
-  check(queue.pop_spsc(received), "SPSC failed to pop move-only payload");
-  check(received && *received == 42, "SPSC move-only payload was corrupted");
+  require(queue.pop_spsc(received), "SPSC failed to pop move-only payload");
+  require(received && *received == 42, "SPSC move-only payload was corrupted");
 }
 
 void test_legacy_type_alias() {
   WaitFreeRingBuffer<int, 2> queue;
   int value = 0;
-  check(queue.push_spsc(7) && queue.pop_spsc(value) && value == 7,
+  require(queue.push_spsc(7) && queue.pop_spsc(value) && value == 7,
         "legacy ring-buffer type alias is not source-compatible");
 }
 
 void test_mpmc_full_and_wraparound() {
   BoundedRingBuffer<int, 2> queue;
   int value = -1;
-  check(queue.push_mpmc(1), "MPMC rejected first item");
-  check(queue.push_mpmc(2), "MPMC rejected second item");
-  check(!queue.push_mpmc(3), "MPMC queue accepted an item while full");
-  check(queue.pop_mpmc(value) && value == 1, "MPMC FIFO head mismatch");
-  check(queue.push_mpmc(3), "MPMC queue failed to reuse a released slot");
+  require(queue.push_mpmc(1), "MPMC rejected first item");
+  require(queue.push_mpmc(2), "MPMC rejected second item");
+  require(!queue.push_mpmc(3), "MPMC queue accepted an item while full");
+  require(queue.pop_mpmc(value) && value == 1, "MPMC FIFO head mismatch");
+  require(queue.push_mpmc(3), "MPMC queue failed to reuse a released slot");
   for (int expected : {2, 3}) {
-    check(queue.pop_mpmc(value) && value == expected,
+    require(queue.pop_mpmc(value) && value == expected,
           "MPMC wraparound order mismatch");
   }
-  check(!queue.pop_mpmc(value), "MPMC queue returned an item while empty");
+  require(!queue.pop_mpmc(value), "MPMC queue returned an item while empty");
 }
 
 void test_mpmc_concurrent_integrity() {
@@ -129,12 +126,12 @@ void test_mpmc_concurrent_integrity() {
     thread.join();
   }
 
-  check(!invalid_value.load(std::memory_order_relaxed),
+  require(!invalid_value.load(std::memory_order_relaxed),
         "MPMC returned an out-of-range item");
-  check(consumed.load(std::memory_order_relaxed) == item_count,
+  require(consumed.load(std::memory_order_relaxed) == item_count,
         "MPMC lost items");
   for (int item = 0; item < item_count; ++item) {
-    check(observed[item].load(std::memory_order_relaxed) == 1,
+    require(observed[item].load(std::memory_order_relaxed) == 1,
           "MPMC duplicated or lost an item");
   }
 }

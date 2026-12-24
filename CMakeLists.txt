@@ -23,6 +23,8 @@ if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
   add_compile_options(-Wall -Wextra -Wpedantic)
 endif()
 
+include_directories(${CMAKE_CURRENT_SOURCE_DIR}/include)
+
 enable_testing()
 
 add_subdirectory(projects/1-cache-optimized-orderbook)

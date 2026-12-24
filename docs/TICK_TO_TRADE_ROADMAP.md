@@ -98,13 +98,11 @@ Design decisions:
 
 ## Low-hanging fruit
 
-- Deduplicate the `check(bool, const char*)` test helper across
-  `projects/7-branch-prediction/test_branch.cpp`,
-  `projects/6-cache-optimization/test_cache.cpp`,
-  `projects/5-latency-timer/test_timer.cpp`,
-  `projects/1-cache-optimized-orderbook/test_orderbook.cpp`, and
-  the tick-to-trade tests (currently duplicated).
-- Add messages to the `static_assert(std::is_standard_layout_v<...>)`
+Completed:
+- Deduplicated the `check(bool, const char*)` / `require(bool, const char*)`
+  test helpers across `projects/1..8` into `include/hft/test_check.hpp`
+  (`tick-to-trade/tests/` already shares `tick-to-trade/tests/test_check.hpp`).
+- Added descriptive messages to the `static_assert(std::is_standard_layout_v<...>)`
   checks in `tick-to-trade/include/hft/tick2trade/types.hpp`.
 
 ## Next step

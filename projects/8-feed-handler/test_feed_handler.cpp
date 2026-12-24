@@ -1,4 +1,5 @@
 #include "feed_protocol.hpp"
+#include "hft/test_check.hpp"
 #include "sequence_tracker.hpp"
 #include "udp_frame.hpp"
 #include "udp_receiver.hpp"
@@ -22,11 +23,7 @@
 
 namespace {
 
-void require(bool condition, const char* message) {
-  if (!condition) {
-    throw std::runtime_error(message);
-  }
-}
+using hft::test::require;
 
 template <typename Function>
 void require_throws(Function&& function, const char* message) {
