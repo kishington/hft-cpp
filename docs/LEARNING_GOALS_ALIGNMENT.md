@@ -181,10 +181,11 @@ can be split into smaller, independently deliverable tasks:
 
 ### Low-hanging fruit
 
-- Deduplicate the `check(bool, const char*)` test helper across
-  `test_branch.cpp`, `test_cache.cpp`, `test_timer.cpp`,
-  `test_orderbook.cpp`, and the t2t tests (currently duplicated).
-- Add messages to the `static_assert(std::is_standard_layout_v<...>)`
+Completed:
+- Deduplicated the `check(bool, const char*)` / `require(bool, const char*)`
+  test helpers across `projects/1..8` into `include/hft/test_check.hpp`
+  (`tick-to-trade/tests/` already shares `tick-to-trade/tests/test_check.hpp`).
+- Added descriptive messages to the `static_assert(std::is_standard_layout_v<...>)`
   checks in `tick-to-trade/include/hft/tick2trade/types.hpp`.
 
 ## 4. Improvements to bring the repository into alignment
