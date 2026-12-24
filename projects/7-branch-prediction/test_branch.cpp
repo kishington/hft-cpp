@@ -1,17 +1,9 @@
 #include "branch.hpp"
+#include "hft/test_check.hpp"
 #include <cstdlib>
 #include <iostream>
 
-namespace {
-
-void check(bool condition, const char* message) {
-  if (!condition) {
-    std::cerr << "Check failed: " << message << "\n";
-    std::exit(1);
-  }
-}
-
-}  // namespace
+using hft::test::check;
 
 void test_branch_prediction() {
   std::cout << "Testing branch prediction techniques...\n";

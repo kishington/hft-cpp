@@ -1,4 +1,5 @@
 #include "queue.hpp"
+#include "hft/test_check.hpp"
 
 #include <array>
 #include <atomic>
@@ -14,11 +15,7 @@
 
 namespace {
 
-void check(bool condition, const char* message) {
-  if (!condition) {
-    throw std::runtime_error(message);
-  }
-}
+using hft::test::require;
 
 void test_payload_length_and_timestamp() {
   BoundedMessageQueue<64, 8> queue;
@@ -27,30 +24,30 @@ void test_payload_length_and_timestamp() {
   std::size_t length = 0;
   std::int64_t timestamp = 0;
 
-  check(queue.approximate_size() == 0, "new queue is not empty");
-  check(queue.enqueue(input.data(), input.size(), 1001),
+  require(queue.approximate_size() == 0, "new queue is not empty");
+  require(queue.enqueue(input.data(), input.size(), 1001),
         "valid message was rejected");
-  check(queue.enqueue(nullptr, 0, 1002), "empty message was rejected");
-  check(queue.approximate_size() == 2, "queue size did not increase");
+  require(queue.enqueue(nullptr, 0, 1002), "empty message was rejected");
+  require(queue.approximate_size() == 2, "queue size did not increase");
 
-  check(!queue.dequeue(output.data(), 4, length, timestamp),
+  require(!queue.dequeue(output.data(), 4, length, timestamp),
         "short output buffer was accepted");
-  check(queue.approximate_size() == 2,
+  require(queue.approximate_size() == 2,
         "short output buffer consumed a queued message");
 
-  check(queue.dequeue(output.data(), output.size(), length, timestamp),
+  require(queue.dequeue(output.data(), output.size(), length, timestamp),
         "message dequeue failed");
-  check(length == input.size() &&
+  require(length == input.size() &&
             std::memcmp(output.data(), input.data(), input.size()) == 0 &&
             timestamp == 1001,
         "message payload, length, or timestamp was corrupted");
 
-  check(queue.dequeue(output.data(), output.size(), length, timestamp),
+  require(queue.dequeue(output.data(), output.size(), length, timestamp),
         "empty message dequeue failed");
-  check(length == 0 && timestamp == 1002,
+  require(length == 0 && timestamp == 1002,
         "empty message metadata was corrupted");
-  check(queue.approximate_size() == 0, "queue size did not return to zero");
-  check(!queue.dequeue(output.data(), output.size(), length, timestamp),
+  require(queue.approximate_size() == 0, "queue size did not return to zero");
+  require(!queue.dequeue(output.data(), output.size(), length, timestamp),
         "empty queue returned a message");
 }
 
@@ -60,9 +57,9 @@ void test_legacy_type_alias() {
   std::array<std::uint8_t, 8> output{};
   std::size_t length = 0;
   std::int64_t timestamp = 0;
-  check(queue.enqueue(input.data(), input.size(), 7),
+  require(queue.enqueue(input.data(), input.size(), 7),
         "legacy queue type alias rejected input");
-  check(queue.dequeue(output.data(), length, timestamp) && length == 1 &&
+  require(queue.dequeue(output.data(), length, timestamp) && length == 1 &&
             output[0] == 42 && timestamp == 7,
         "legacy queue type alias is not source-compatible");
 }
@@ -75,27 +72,27 @@ void test_invalid_input_and_capacity() {
   std::size_t length = 0;
   std::int64_t timestamp = 0;
 
-  check(!queue.enqueue(oversized.data(), oversized.size(), 1),
+  require(!queue.enqueue(oversized.data(), oversized.size(), 1),
         "oversized message was accepted");
-  check(!queue.enqueue(nullptr, 1, 2),
+  require(!queue.enqueue(nullptr, 1, 2),
         "null pointer with nonzero length was accepted");
-  check(queue.enqueue(valid.data(), valid.size(), 3),
+  require(queue.enqueue(valid.data(), valid.size(), 3),
         "first message was rejected");
-  check(queue.enqueue(valid.data(), valid.size(), 4),
+  require(queue.enqueue(valid.data(), valid.size(), 4),
         "second message was rejected");
-  check(!queue.enqueue(valid.data(), valid.size(), 5),
+  require(!queue.enqueue(valid.data(), valid.size(), 5),
         "queue accepted an item while full");
-  check(queue.approximate_size() == 2, "bounded capacity was not enforced");
+  require(queue.approximate_size() == 2, "bounded capacity was not enforced");
 
-  check(queue.dequeue(output.data(), output.size(), length, timestamp) &&
+  require(queue.dequeue(output.data(), output.size(), length, timestamp) &&
             timestamp == 3,
         "first queued message did not preserve FIFO order");
-  check(queue.enqueue(valid.data(), valid.size(), 6),
+  require(queue.enqueue(valid.data(), valid.size(), 6),
         "released queue capacity was not reusable");
-  check(queue.dequeue(output.data(), output.size(), length, timestamp) &&
+  require(queue.dequeue(output.data(), output.size(), length, timestamp) &&
             timestamp == 4,
         "second queued message did not preserve FIFO order");
-  check(queue.dequeue(output.data(), output.size(), length, timestamp) &&
+  require(queue.dequeue(output.data(), output.size(), length, timestamp) &&
             timestamp == 6,
         "reused slot did not preserve FIFO order");
 }
@@ -166,12 +163,12 @@ void test_mpmc_concurrent_integrity() {
     thread.join();
   }
 
-  check(!invalid_message.load(std::memory_order_relaxed),
+  require(!invalid_message.load(std::memory_order_relaxed),
         "concurrent queue corrupted message metadata");
-  check(consumed.load(std::memory_order_relaxed) == message_count,
+  require(consumed.load(std::memory_order_relaxed) == message_count,
         "concurrent queue lost messages");
   for (int index = 0; index < message_count; ++index) {
-    check(observed[index].load(std::memory_order_relaxed) == 1,
+    require(observed[index].load(std::memory_order_relaxed) == 1,
           "concurrent queue duplicated or lost a message");
   }
 }

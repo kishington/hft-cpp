@@ -1,16 +1,10 @@
 #include "cache.hpp"
+#include "hft/test_check.hpp"
 #include <cstdlib>
 #include <iostream>
 #include <cstring>
 
-namespace {
-void check(bool condition, const char* message) {
-  if (!condition) {
-    std::cerr << "Check failed: " << message << "\n";
-    std::exit(1);
-  }
-}
-}  // namespace
+using hft::test::check;
 
 void test_cache_alignment() {
   CacheAlignedArray<int> arr(1000);

@@ -1,4 +1,5 @@
 #include "numa.hpp"
+#include "hft/test_check.hpp"
 #include <chrono>
 #include <cstdlib>
 #include <iostream>
@@ -9,12 +10,7 @@
 
 namespace {
 
-void check(bool condition, const char* message) {
-  if (!condition) {
-    std::cerr << "Check failed: " << message << "\n";
-    std::exit(1);
-  }
-}
+using hft::test::check;
 
 std::vector<int> process_allowed_cpus() {
   std::vector<int> cpus;
